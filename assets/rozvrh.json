@@ -1,0 +1,66 @@
+{
+  "konec_skolniho_roku": "2027-06-30",
+  "ucitele": [
+    {"zkratka": "Cm", "jmeno": "Libor Čamek",          "predmety": ["VWA", "PRG", "PGR"], "tvary": ["čamek", "čamka", "čamkovi", "čamkem"]},
+    {"zkratka": "Bu", "jmeno": "Jana Burešová",        "predmety": ["CJL"],               "tvary": ["burešová", "burešové", "burešovou"]},
+    {"zkratka": "Cs", "jmeno": "Vojtěch Častulík",     "predmety": ["ANJ"],               "tvary": ["častulík", "častulíka", "častulíkovi", "častulíkem"]},
+    {"zkratka": "Ro", "jmeno": "Vladimír Roller",      "predmety": ["PSI", "OSY"],        "tvary": ["roller", "rollera", "rollerovi", "rollerem"]},
+    {"zkratka": "Hm", "jmeno": "Martin Heřmánek",      "predmety": ["ELE"],               "tvary": ["heřmánek", "heřmánka", "heřmánkovi", "heřmánkem"]},
+    {"zkratka": "Hs", "jmeno": "Vladislava Heglasová", "predmety": ["NEJ"],               "tvary": ["heglasová", "heglasové", "heglasovou"]},
+    {"zkratka": "Vo", "jmeno": "Petr Vojčinák",        "predmety": ["CIT"],               "tvary": ["vojčinák", "vojčináka", "vojčinákovi", "vojčinákem"]},
+    {"zkratka": "Hk", "jmeno": "Tomáš Havelka",        "predmety": ["MAT"],               "tvary": ["havelka", "havelky", "havelkovi", "havelkou"]},
+    {"zkratka": "Ab", "jmeno": "Aneta Abbrentová",     "predmety": ["OBN"],               "tvary": ["abbrentová", "abbrentové", "abbrentovou"]},
+    {"zkratka": "Iv", "jmeno": "Jitka Ivanová",        "predmety": ["EKO"],               "tvary": ["ivanová", "ivanové", "ivanovou"]},
+    {"zkratka": "Jb", "jmeno": "Ivo Jambor",           "predmety": ["TVZ"],               "tvary": ["jambor", "jambora", "jamborovi", "jamborem"]},
+    {"zkratka": "Ck", "jmeno": "Štěpán Čulík",         "predmety": ["PRA"],               "tvary": ["čulík", "čulíka", "čulíkovi", "čulíkem"]},
+    {"zkratka": "Ho", "jmeno": "Radim Holík",          "predmety": ["PRA"],               "tvary": ["holík", "holíka", "holíkovi", "holíkem"]},
+    {"zkratka": "Sl", "jmeno": "Petr Solovský",        "predmety": ["PRA"],               "tvary": ["solovský", "solovského", "solovskému", "solovským"]},
+    {"zkratka": "Gp", "jmeno": "Petra Gáliková",       "predmety": ["ZDB"],               "tvary": ["gáliková", "gálikové", "gálikovou"]},
+    {"zkratka": "Hb", "jmeno": "Vlastimil Hruška",     "predmety": ["HW", "KYB"],         "tvary": ["hruška", "hrušky", "hruškovi", "hruškou"]}
+  ],
+  "hodiny": [
+    {"den": "pondeli", "od": "08:00", "do": "09:35", "predmet": "VWA", "ucebna": "IT42", "ucitel": "Libor Čamek"},
+    {"den": "pondeli", "od": "09:45", "do": "10:30", "predmet": "HW",  "ucebna": "U46",  "ucitel": "Vlastimil Hruška"},
+    {"den": "pondeli", "od": "10:45", "do": "11:30", "predmet": "KYB", "ucebna": "IT42", "ucitel": "Vlastimil Hruška"},
+    {"den": "pondeli", "od": "11:35", "do": "12:20", "predmet": "CJL", "ucebna": "U46",  "ucitel": "Jana Burešová"},
+    {"den": "pondeli", "od": "12:25", "do": "13:10", "predmet": "ANJ", "ucebna": "U46",  "ucitel": "Vojtěch Častulík"},
+    {"den": "pondeli", "od": "13:15", "do": "14:00", "predmet": "OSY", "ucebna": "IT32", "ucitel": "Vladimír Roller"},
+
+    {"den": "utery", "od": "08:00", "do": "08:45", "predmet": "ELE", "ucebna": "U46", "ucitel": "Martin Heřmánek"},
+    {"den": "utery", "od": "08:50", "do": "09:35", "predmet": "NEJ", "ucebna": "U12", "ucitel": "Vladislava Heglasová"},
+    {"den": "utery", "od": "09:45", "do": "10:30", "predmet": "CIT", "ucebna": "U46", "ucitel": "Petr Vojčinák"},
+    {"den": "utery", "od": "10:45", "do": "11:30", "predmet": "CJL", "ucebna": "U46", "ucitel": "Jana Burešová"},
+    {"den": "utery", "od": "11:35", "do": "12:20", "predmet": "ANJ", "ucebna": "U35", "ucitel": "Vojtěch Častulík"},
+
+    {"den": "streda", "od": "08:00", "do": "08:45", "predmet": "MAT", "ucebna": "U46",      "ucitel": "Tomáš Havelka"},
+    {"den": "streda", "od": "08:50", "do": "09:35", "predmet": "PSI", "ucebna": "U46",      "ucitel": "Vladimír Roller"},
+    {"den": "streda", "od": "09:45", "do": "11:30", "predmet": "PRG", "ucebna": "IT42",     "ucitel": "Libor Čamek"},
+    {"den": "streda", "od": "11:35", "do": "12:20", "predmet": "PSI", "ucebna": "MUL",      "ucitel": "Vladimír Roller"},
+    {"den": "streda", "od": "13:15", "do": "14:50", "predmet": "TVZ", "ucebna": "TS2 / BA", "ucitel": "Ivo Jambor"},
+
+    {"den": "ctvrtek", "od": "08:00", "do": "08:45", "predmet": "CJL", "ucebna": "U46", "ucitel": "Jana Burešová"},
+    {"den": "ctvrtek", "od": "08:50", "do": "09:35", "predmet": "OBN", "ucebna": "U46", "ucitel": "Aneta Abbrentová"},
+    {"den": "ctvrtek", "od": "09:45", "do": "10:30", "predmet": "MAT", "ucebna": "U46", "ucitel": "Tomáš Havelka"},
+    {"den": "ctvrtek", "od": "10:45", "do": "11:30", "predmet": "ANJ", "ucebna": "U12", "ucitel": "Vojtěch Častulík"},
+
+    {"den": "patek", "od": "08:00", "do": "09:35", "predmet": "PGR", "ucebna": "IT41", "ucitel": "Libor Čamek", "tyden": "lichy"},
+    {"den": "patek", "od": "08:00", "do": "09:35", "predmet": "ZDB", "ucebna": "CNC",  "ucitel": "Petra Gáliková", "tyden": "sudy"},
+    {"den": "patek", "od": "09:45", "do": "10:30", "predmet": "MAT", "ucebna": "U46",  "ucitel": "Tomáš Havelka"},
+    {"den": "patek", "od": "10:45", "do": "11:30", "predmet": "EKO", "ucebna": "U46",  "ucitel": "Jitka Ivanová"},
+    {"den": "patek", "od": "11:35", "do": "12:20", "predmet": "NEJ", "ucebna": "U13",  "ucitel": "Vladislava Heglasová"},
+    {"den": "patek", "od": "12:25", "do": "14:00", "predmet": "PRA", "ucebna": "Dílny DI1–DI3", "ucitel": "Štěpán Čulík / Radim Holík / Petr Solovský (skupina se mění)"}
+  ],
+  "tyden_parita": "ISO číslo týdne: liché = lichy, sudé = sudy (ověřeno: pá 11. 12. 2026 = týden 50 = ZDB)",
+  "volno": [
+    {"od": "2026-10-29", "do": "2026-10-30", "nazev": "Podzimní prázdniny", "druh": "podzimni"},
+    {"od": "2026-12-23", "do": "2027-01-03", "nazev": "Vánoční prázdniny", "druh": "vanocni"},
+    {"od": "2027-01-29", "do": "2027-01-29", "nazev": "Pololetní prázdniny", "druh": "pololetni"},
+    {"od": "2027-02-08", "do": "2027-02-14", "nazev": "Jarní prázdniny", "druh": "jarni"},
+    {"od": "2027-03-25", "do": "2027-03-25", "nazev": "Velikonoční prázdniny", "druh": "velikonocni"},
+    {"od": "2027-03-26", "do": "2027-03-26", "nazev": "Velký pátek", "druh": "svatek"},
+    {"od": "2027-03-29", "do": "2027-03-29", "nazev": "Velikonoční pondělí", "druh": "svatek"},
+    {"od": "2027-05-01", "do": "2027-05-01", "nazev": "Svátek práce", "druh": "svatek"},
+    {"od": "2027-05-08", "do": "2027-05-08", "nazev": "Den vítězství", "druh": "svatek"},
+    {"od": "2027-07-01", "do": "2027-08-31", "nazev": "Hlavní prázdniny", "druh": "letni"}
+  ]
+}

@@ -1,0 +1,571 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../app/app_state.dart';
+import '../llm/model_manager.dart';
+import '../notion/notion_client.dart';
+import '../notion/offline_queue.dart';
+import '../notifications/notification_service.dart';
+import 'theme.dart';
+
+class SettingsPage extends StatefulWidget {
+  final AppState app;
+  const SettingsPage({super.key, required this.app});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  AppState get app => widget.app;
+  final _token = TextEditingController();
+  late final _version = TextEditingController(text: app.settings.notionVersion);
+  bool _obscure = true;
+  String? _tokenStatus;
+  final _ready = <String, bool>{};
+  String? _downloading;
+  DownloadProgress? _progress;
+  StreamSubscription<DownloadProgress>? _sub;
+  String? _modelError;
+  bool? _batteryOk;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshModels();
+    NotificationService.instance.batteryOptimizationDisabled
+        .then((v) => mounted ? setState(() => _batteryOk = v) : null)
+        .catchError((_) => null);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshModels() async {
+    for (final m in availableModels) {
+      _ready[m.id] = await app.parser.models.isReady(m);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _snack(String s) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+
+  // --- Notion ----------------------------------------------------------------
+  Future<void> _saveToken() async {
+    final t = _token.text.trim();
+    if (t.isEmpty) return;
+    await app.setToken(t);
+    _token.clear();
+    setState(() => _tokenStatus = 'Token uložen do zabezpečeného úložiště.');
+    await _testConnection();
+  }
+
+  Future<void> _testConnection() async {
+    final c = await app.client();
+    if (c == null) {
+      setState(() => _tokenStatus = 'Token není zadaný.');
+      return;
+    }
+    setState(() => _tokenStatus = 'Ověřuji…');
+    try {
+      await c.checkAccess();
+      setState(() => _tokenStatus = 'Připojení funguje, integrace má přístup k databázím.');
+      unawaited(app.refreshSubjectPages());
+    } on NotionOfflineException {
+      setState(() => _tokenStatus = 'Bez připojení k internetu.');
+    } on NotionException catch (e) {
+      setState(() => _tokenStatus = e.message);
+    } finally {
+      c.close();
+    }
+  }
+
+  // --- Model -----------------------------------------------------------------
+  void _download(ModelInfo m) {
+    setState(() {
+      _downloading = m.id;
+      _progress = const DownloadProgress(0, 1);
+      _modelError = null;
+    });
+    _sub = app.parser.models.download(m).listen(
+      (p) => setState(() => _progress = p),
+      onError: (Object e) => setState(() {
+        _modelError = e.toString();
+        _downloading = null;
+      }),
+      onDone: () async {
+        setState(() => _downloading = null);
+        await _refreshModels();
+        if (_ready[m.id] == true && app.settings.modelId == m.id) {
+          unawaited(app.parser.warmUp(m.id).catchError((_) {}));
+        }
+      },
+      cancelOnError: true,
+    );
+  }
+
+  Future<void> _cancelDownload() async {
+    await _sub?.cancel();
+    setState(() => _downloading = null);
+  }
+
+  // --- JSON ------------------------------------------------------------------
+  Future<void> _editJson(String title, String current, String fallback,
+      void Function(String) save) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => _JsonEditor(title: title, initial: current, fallback: fallback, onSave: save),
+    ));
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = app.settings;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final p = context.plan;
+    Widget group(List<Widget> children) => Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+        );
+    Widget status(IconData icon, Color color, String text) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 8),
+              Expanded(child: Text(text, style: tt.bodyMedium)),
+            ],
+          ),
+        );
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Nastavení')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+        children: [
+          ContentWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SectionLabel('Notion', padding: EdgeInsets.fromLTRB(4, 8, 4, 10)),
+                group([
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(app.hasToken ? Icons.verified_user_rounded : Icons.key_rounded,
+                                color: app.hasToken ? p.projekt : p.odevzdat),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(app.hasToken ? 'Token je uložený' : 'Token chybí',
+                                  style: tt.titleMedium),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          app.hasToken
+                              ? 'Bezpečně v Android Keystore / Windows DPAPI.'
+                              : 'Vytvoř interní integraci, zkopíruj token a v Notionu u databází '
+                                  '„Testy & úkoly“ a „Zápisy 2.D (2026/2027)“ dej ••• → Connections → přidat integraci.',
+                          style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                            label: const Text('notion.so/profile/integrations'),
+                            onPressed: () => launchUrl(
+                                Uri.parse('https://www.notion.so/profile/integrations'),
+                                mode: LaunchMode.externalApplication),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: _token,
+                          obscureText: _obscure,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          decoration: InputDecoration(
+                            labelText:
+                                app.hasToken ? 'Nový token (nahradí uložený)' : 'Notion token',
+                            suffixIcon: IconButton(
+                              tooltip: _obscure ? 'Zobrazit' : 'Skrýt',
+                              icon: Icon(_obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined),
+                              onPressed: () => setState(() => _obscure = !_obscure),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton(onPressed: _saveToken, child: const Text('Uložit token')),
+                            OutlinedButton(
+                                onPressed: _testConnection, child: const Text('Ověřit připojení')),
+                            if (app.hasToken)
+                              TextButton(
+                                style: TextButton.styleFrom(foregroundColor: cs.error),
+                                onPressed: () async {
+                                  await app.setToken(null);
+                                  setState(() => _tokenStatus = 'Token smazán.');
+                                },
+                                child: const Text('Smazat token'),
+                              ),
+                          ],
+                        ),
+                        if (_tokenStatus != null)
+                          status(Icons.info_outline_rounded, cs.primary, _tokenStatus!),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: _version,
+                          decoration: const InputDecoration(
+                            labelText: 'Notion-Version',
+                            helperText: 'Od 2025-09-03 se zapisuje přes data source.',
+                          ),
+                          onSubmitted: (v) {
+                            if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(v.trim())) {
+                              s.notionVersion = v.trim();
+                              _snack('Verze API uložena.');
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (app.queued > 0) ...[
+                    const Divider(),
+                    ListTile(
+                      leading: Icon(Icons.cloud_upload_outlined, color: p.odevzdat),
+                      title: Text('Ve frontě: ${app.queued}'),
+                      trailing: TextButton(
+                        onPressed: () async {
+                          final c = await app.client();
+                          if (c == null) return;
+                          try {
+                            final n = await OfflineQueue().flush(c);
+                            _snack('Odesláno: $n');
+                          } catch (e) {
+                            _snack('$e');
+                          } finally {
+                            c.close();
+                            await app.updateQueueCount();
+                          }
+                        },
+                        child: const Text('Odeslat teď'),
+                      ),
+                    ),
+                  ],
+                ]),
+
+                const SectionLabel('Lokální model (AI)'),
+                group([
+                  SwitchListTile(
+                    secondary: const Icon(Icons.auto_awesome_outlined),
+                    title: const Text('Rozebírat větu modelem'),
+                    subtitle: const Text('Vypnuto = jen záložní parser na pravidlech.'),
+                    value: s.useModel,
+                    onChanged: (v) => setState(() => s.useModel = v),
+                  ),
+                  const Divider(),
+                  for (final m in availableModels)
+                    RadioListTile<String>(
+                      value: m.id,
+                      groupValue: s.modelId,
+                      onChanged: (v) {
+                        setState(() => s.modelId = v!);
+                        unawaited(app.parser.worker.stop());
+                      },
+                      title: Text(m.label),
+                      subtitle: Text(
+                          '${m.sizeLabel} · ${_ready[m.id] == true ? 'staženo a ověřeno' : 'nestaženo'}'),
+                      secondary: _downloading == m.id
+                          ? IconButton(
+                              tooltip: 'Zrušit stahování',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: _cancelDownload)
+                          : _ready[m.id] == true
+                              ? IconButton(
+                                  tooltip: 'Smazat model',
+                                  icon: const Icon(Icons.delete_outline_rounded),
+                                  onPressed: () async {
+                                    await app.parser.worker.stop();
+                                    await app.parser.models.delete(m);
+                                    await _refreshModels();
+                                  })
+                              : IconButton.filledTonal(
+                                  tooltip: 'Stáhnout',
+                                  icon: const Icon(Icons.download_rounded),
+                                  onPressed: _downloading == null ? () => _download(m) : null),
+                    ),
+                  if (_downloading != null && _progress != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                                value: _progress!.verifying ? null : _progress!.fraction),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                              _progress!.verifying
+                                  ? 'Ověřuji SHA256…'
+                                  : '${(_progress!.received / 1048576).toStringAsFixed(0)} / '
+                                      '${(_progress!.total / 1048576).toStringAsFixed(0)} MB',
+                              style: tt.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant, fontFeatures: tabular)),
+                        ],
+                      ),
+                    ),
+                  if (_modelError != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: NoticeBar(
+                          icon: Icons.error_outline_rounded, color: cs.error, title: _modelError!),
+                    ),
+                ]),
+
+                const SectionLabel('Upozornění'),
+                group([
+                  SwitchListTile(
+                    secondary: const Icon(Icons.notifications_outlined),
+                    title: const Text('Upozornění na tomto zařízení'),
+                    subtitle: const Text('Aby nechodila dvakrát na PC i na mobil.'),
+                    value: s.notificationsOnDevice,
+                    onChanged: (v) async {
+                      setState(() => s.notificationsOnDevice = v);
+                      if (v) {
+                        await NotificationService.instance
+                            .requestPermissions(askBattery: Platform.isAndroid);
+                      }
+                      await app.rescheduleNotifications();
+                    },
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.nightlight_outlined),
+                    title: const Text('Den předem v'),
+                    trailing: _TimePill(_hm(s.reminderHour, s.reminderMinute)),
+                    onTap: () async {
+                      final t = await showTimePicker(
+                          context: context,
+                          initialTime: TimeOfDay(hour: s.reminderHour, minute: s.reminderMinute));
+                      if (t != null) {
+                        setState(() => s.setReminderTime(t.hour, t.minute));
+                        await app.rescheduleNotifications();
+                      }
+                    },
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.quiz_outlined),
+                    title: const Text('U testů i ráno v den testu'),
+                    value: s.morningReminderForTests,
+                    onChanged: (v) async {
+                      setState(() => s.morningReminderForTests = v);
+                      await app.rescheduleNotifications();
+                    },
+                  ),
+                  if (s.morningReminderForTests)
+                    ListTile(
+                      leading: const Icon(Icons.wb_sunny_outlined),
+                      title: const Text('Ráno v'),
+                      trailing: _TimePill(_hm(s.morningHour, s.morningMinute)),
+                      onTap: () async {
+                        final t = await showTimePicker(
+                            context: context,
+                            initialTime: TimeOfDay(hour: s.morningHour, minute: s.morningMinute));
+                        if (t != null) {
+                          setState(() => s.setMorningTime(t.hour, t.minute));
+                          await app.rescheduleNotifications();
+                        }
+                      },
+                    ),
+                  if (Platform.isAndroid) ...[
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.battery_saver_outlined),
+                      title: const Text('Optimalizace baterie'),
+                      subtitle: Text(_batteryOk == true
+                          ? 'Vypnutá – upozornění chodí včas.'
+                          : 'Na Nothing OS ji pro aplikaci vypni, jinak mohou upozornění chodit pozdě.'),
+                      trailing: _batteryOk == true
+                          ? Icon(Icons.check_circle_rounded, color: p.projekt)
+                          : TextButton(
+                              onPressed: () async {
+                                await NotificationService.instance
+                                    .requestPermissions(askBattery: true);
+                                final ok =
+                                    await NotificationService.instance.batteryOptimizationDisabled;
+                                setState(() => _batteryOk = ok);
+                              },
+                              child: const Text('Vypnout'),
+                            ),
+                    ),
+                  ],
+                ]),
+
+                const SectionLabel('Rozvrh, prázdniny, učitelé a předměty'),
+                group([
+                  ListTile(
+                    leading: const Icon(Icons.calendar_view_week_outlined),
+                    title: const Text('Rozvrh, prázdniny a učitelé'),
+                    subtitle: Text('${app.schedule.lessons.length} hodin · '
+                        '${app.schedule.holidays.length} volna · ${app.schedule.teachers.length} učitelů'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _editJson('Rozvrh (rozvrh.json)',
+                        s.scheduleJson ?? app.defaultScheduleJson, app.defaultScheduleJson,
+                        (v) => app.updateData(scheduleJson: v)),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.translate_rounded),
+                    title: const Text('Předměty a aliasy'),
+                    subtitle: Text('${app.dict.subjects.length} předmětů'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _editJson('Předměty (predmety.json)',
+                        s.subjectsJson ?? app.defaultSubjectsJson, app.defaultSubjectsJson,
+                        (v) => app.updateData(subjectsJson: v)),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.restore_rounded),
+                    title: const Text('Obnovit výchozí rozvrh a předměty'),
+                    onTap: () {
+                      app.updateData(reset: true);
+                      _snack('Obnoveno.');
+                    },
+                  ),
+                ]),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _hm(int h, int m) => '$h:${m.toString().padLeft(2, '0')}';
+}
+
+class _TimePill extends StatelessWidget {
+  final String text;
+  const _TimePill(this.text);
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(text,
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontFeatures: tabular)),
+    );
+  }
+}
+
+class _JsonEditor extends StatefulWidget {
+  final String title;
+  final String initial;
+  final String fallback;
+  final void Function(String) onSave;
+  const _JsonEditor(
+      {required this.title, required this.initial, required this.fallback, required this.onSave});
+  @override
+  State<_JsonEditor> createState() => _JsonEditorState();
+}
+
+class _JsonEditorState extends State<_JsonEditor> {
+  late final _c = TextEditingController(text: widget.initial);
+  String? _error;
+
+  void _save() {
+    try {
+      final pretty = const JsonEncoder.withIndent('  ').convert(jsonDecode(_c.text));
+      widget.onSave(pretty);
+      Navigator.pop(context);
+    } catch (e) {
+      setState(() => _error = 'Neplatný JSON: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.title),
+        actions: [
+          IconButton(
+            tooltip: 'Export (zkopírovat)',
+            icon: const Icon(Icons.copy),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: _c.text));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Zkopírováno do schránky.')));
+              }
+            },
+          ),
+          IconButton(
+            tooltip: 'Import (vložit ze schránky)',
+            icon: const Icon(Icons.paste),
+            onPressed: () async {
+              final d = await Clipboard.getData('text/plain');
+              if (d?.text != null) setState(() => _c.text = d!.text!);
+            },
+          ),
+          IconButton(
+            tooltip: 'Výchozí',
+            icon: const Icon(Icons.restore),
+            onPressed: () => setState(() => _c.text = widget.fallback),
+          ),
+          IconButton(tooltip: 'Uložit', icon: const Icon(Icons.save), onPressed: _save),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_error != null)
+            MaterialBanner(content: Text(_error!), actions: [
+              TextButton(onPressed: () => setState(() => _error = null), child: const Text('OK')),
+            ]),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: TextField(
+                controller: _c,
+                maxLines: null,
+                expands: true,
+                textAlignVertical: TextAlignVertical.top,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.45),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
