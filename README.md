@@ -43,10 +43,41 @@ modelu se věta rozebere pravidly.
 
 Používá se `Notion-Version: 2026-12-01` (zápis přes data source). Verze jde změnit v nastavení.
 
+## Rozvrh a změny z Bakalářů (veřejný rozvrh, bez přihlášení)
+
+Nastavení → **Bakaláři – změny rozvrhu** → vlož odkaz na veřejný rozvrh třídy z webu školy
+(`https://…/bakaweb/Timetable/Public/Permanent/Class/<id>`) → Připojit. Žádné jméno ani heslo.
+Skupina se odhadne podle `rozvrh.json` (2.D = skupina 1) a jde změnit čipy v nastavení;
+hodiny celé třídy platí vždy, střídající se dílny (D1–D3) se berou samy.
+
+Při každé synchronizaci (otevření aplikace, Obnovit, na Androidu každé 4 h) se stáhnou tři stránky:
+stálý rozvrh, tento a příští týden. Pak:
+
+- **stálý rozvrh** z Bakalářů nahradí hodiny z `rozvrh.json` (učitelé a předměty nového ročníku
+  se doplní; skloňované tvary jmen zůstanou z `rozvrh.json`),
+- **resolver** počítá se skutečnými hodinami („další hodinu PSI“ přeskočí zrušenou hodinu, volné dny),
+- **test / úkol na zrušené hodině** se v Notionu přesune na nejbližší další hodinu předmětu
+  a do stránky se připíše, odkud a proč (úkol na den bez školy → den další hodiny předmětu),
+- **volné dny a zrušené hodiny** se zapíšou do „Testy & úkoly“ se štítkem **Změna rozvrhu**
+  („Volno – Ředitelské volno“, „PSI odpadá“). Když změna zmizí, záznam jde do koše.
+
+**Další ročník:** třída se pamatuje názvem a školním rokem zadání. Od 1. září se ročník posune
+sám (2.D → 3.D → 4.D) a ID třídy se v Bakalářích dohledá podle názvu. Dokud nová třída v Bakalářích
+není, nic se nemění (jen hláška v nastavení). Konec školního roku a státní svátky (vč. Velikonoc)
+se pro nový rok dopočítají; **prázdniny** vyhlašuje MŠMT – do resolveru se dostanou z Bakalářů
+nejpozději týden předem, případně je doplň do `rozvrh.json`.
+
+Pojistky: přesouvá se jen předmět, jehož zkratku se podařilo spárovat, jen položky navázané na hodinu
+ze stálého rozvrhu, nic v minulosti ani za hranicí stažených dvou týdnů. Týden bez jediné hodiny
+se ignoruje. Zpětně (když hodina zase je) se nic nepřesouvá. Úpravy Notionu jdou vypnout přepínačem.
+
 ## Bezpečnost – tokeny a klíče
 
 - **Notion token se nikdy neukládá do kódu ani do gitu.** Zadává se jen v aplikaci a ukládá do
   `flutter_secure_storage` (Android Keystore / Windows DPAPI).
+- **Bakaláři bez přihlášení** – čte se jen veřejný rozvrh, aplikace nezná žádné heslo ani token školy.
+  Jen HTTPS (`http://` se přepíše, jméno/heslo/parametry v odkazu se zahodí), přesměrování se
+  nenásleduje, odpověď je omezená na 4 MB.
 - `.gitignore` vylučuje `android/key.properties`, `*.jks`, `*.keystore`, `.env*`, `local.properties`
   a stažené modely `*.gguf`.
 - Podpisový klíč pro release APK patří jen do **GitHub Secrets** (viz níže), nikdy do repozitáře.

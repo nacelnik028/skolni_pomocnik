@@ -36,6 +36,80 @@ class AppSettings {
     }
   }
 
+  // --- Bakaláři (veřejný rozvrh, bez přihlášení) ---------------------------
+  /// Adresa Bakalářů školy, např. https://bakalari.skola.cz/bakaweb.
+  String? get bakalariUrl => prefs.getString('bakalari_url');
+  set bakalariUrl(String? v) =>
+      v == null ? prefs.remove('bakalari_url') : prefs.setString('bakalari_url', v);
+
+  /// Třída tak, jak byla zadaná (např. „2.D“), a školní rok zadání (2026 = 2026/27).
+  /// V dalších letech se ročník posune sám (3.D, 4.D …).
+  String? get bakalariClassName => prefs.getString('bakalari_class_name');
+  int get bakalariClassYear => prefs.getInt('bakalari_class_year') ?? 0;
+  void setBakalariClass(String name, int schoolYear) {
+    prefs.setString('bakalari_class_name', name);
+    prefs.setInt('bakalari_class_year', schoolYear);
+  }
+
+  /// Poslední známé ID třídy v Bakalářích (dohledává se podle názvu).
+  String? get bakalariClassId => prefs.getString('bakalari_class_id');
+  set bakalariClassId(String? v) => v == null
+      ? prefs.remove('bakalari_class_id')
+      : prefs.setString('bakalari_class_id', v);
+
+  /// Moje skupiny (např. „1“). Celotřídní hodiny platí vždy.
+  List<String> get bakalariGroups => prefs.getStringList('bakalari_groups') ?? const [];
+  set bakalariGroups(List<String> v) => prefs.setStringList('bakalari_groups', v);
+
+  /// Skupiny nalezené ve stálém rozvrhu (pro výběr v nastavení).
+  List<String> get bakalariKnownGroups =>
+      prefs.getStringList('bakalari_known_groups') ?? const [];
+  set bakalariKnownGroups(List<String> v) => prefs.setStringList('bakalari_known_groups', v);
+
+  /// Stálý rozvrh z Bakalářů (JSON pole položek jako `hodiny` v rozvrh.json).
+  String? get permanentLessonsJson => prefs.getString('permanent_lessons');
+  set permanentLessonsJson(String? v) => v == null
+      ? prefs.remove('permanent_lessons')
+      : prefs.setString('permanent_lessons', v);
+
+  /// Učitelé ze stálého rozvrhu (JSON pole jako `ucitele` v rozvrh.json).
+  String? get permanentTeachersJson => prefs.getString('permanent_teachers');
+  set permanentTeachersJson(String? v) => v == null
+      ? prefs.remove('permanent_teachers')
+      : prefs.setString('permanent_teachers', v);
+
+  void clearBakalari() {
+    for (final k in [
+      'bakalari_url',
+      'bakalari_class_name',
+      'bakalari_class_year',
+      'bakalari_class_id',
+      'bakalari_groups',
+      'bakalari_known_groups',
+      'permanent_lessons',
+      'permanent_teachers',
+      'actual_timetable',
+      'bakalari_status',
+    ]) {
+      prefs.remove(k);
+    }
+  }
+
+  /// Přesouvat testy a zapisovat změny rozvrhu do Notionu.
+  bool get bakalariAdjustNotion => prefs.getBool('bakalari_adjust_notion') ?? true;
+  set bakalariAdjustNotion(bool v) => prefs.setBool('bakalari_adjust_notion', v);
+
+  /// Poslední stažený skutečný rozvrh (JSON z `ActualTimetable`).
+  String? get actualTimetableJson => prefs.getString('actual_timetable');
+  set actualTimetableJson(String? v) => v == null
+      ? prefs.remove('actual_timetable')
+      : prefs.setString('actual_timetable', v);
+
+  /// Výsledek poslední synchronizace s Bakaláři (text pro nastavení).
+  String? get bakalariStatus => prefs.getString('bakalari_status');
+  set bakalariStatus(String? v) =>
+      v == null ? prefs.remove('bakalari_status') : prefs.setString('bakalari_status', v);
+
   // --- Ostatní ---------------------------------------------------------------
   String get notionVersion =>
       prefs.getString('notion_version') ?? NotionIds.defaultVersion;

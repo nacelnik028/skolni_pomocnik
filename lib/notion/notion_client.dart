@@ -39,6 +39,9 @@ class NotionEntry {
   final String originalText;
   final String? teacherName;
 
+  /// Vlastní text stránky místo „Téma / Učitel / Zadáno“ (změny rozvrhu).
+  final List<String>? customBody;
+
   const NotionEntry({
     required this.title,
     required this.date,
@@ -50,6 +53,7 @@ class NotionEntry {
     this.description = '',
     this.originalText = '',
     this.teacherName,
+    this.customBody,
   });
 
   bool get allDay => start == null;
@@ -65,6 +69,7 @@ class NotionEntry {
         'description': description,
         'originalText': originalText,
         'teacherName': teacherName,
+        if (customBody != null) 'customBody': customBody,
       };
 
   factory NotionEntry.fromJson(Map<String, dynamic> j) {
@@ -81,6 +86,7 @@ class NotionEntry {
       description: (j['description'] as String?) ?? '',
       originalText: (j['originalText'] as String?) ?? '',
       teacherName: j['teacherName'] as String?,
+      customBody: (j['customBody'] as List?)?.cast<String>(),
     );
   }
 }
@@ -134,7 +140,7 @@ Map<String, dynamic> buildCreatePageBody(
           'start': toIsoWithPragueOffset(e.start!),
           if (e.end != null) 'end': toIsoWithPragueOffset(e.end!),
         };
-  final lines = <String>[
+  final lines = e.customBody ?? <String>[
     if (e.description.trim().isNotEmpty) 'Téma: ${e.description.trim()}',
     if (e.teacherName != null && e.teacherName!.trim().isNotEmpty)
       'Učitel: ${e.teacherName!.trim()}',
@@ -226,6 +232,33 @@ Map<String, dynamic> buildUpcomingFilter(DateTime today, int days) => {
         },
       ]
     };
+
+/// Filtr záznamů se štítkem [tag] (i hotových) v rozsahu dní.
+Map<String, dynamic> buildTagRangeFilter(String tag, DateTime from, DateTime to) => {
+      'and': [
+        {
+          'property': NotionProps.tags,
+          'multi_select': {'contains': tag}
+        },
+        {
+          'property': NotionProps.date,
+          'date': {'on_or_after': isoDate(from)}
+        },
+        {
+          'property': NotionProps.date,
+          'date': {'on_or_before': isoDate(to)}
+        },
+      ]
+    };
+
+/// Notion vlastnost Date pro celodenní / časovou položku.
+Map<String, dynamic> notionDateValue(DateTime date, DateTime? start, DateTime? end) =>
+    start == null
+        ? {'start': isoDate(date)}
+        : {
+            'start': toIsoWithPragueOffset(start),
+            if (end != null) 'end': toIsoWithPragueOffset(end),
+          };
 
 /// Notion datum (`2026-12-16` nebo `2026-12-16T08:50:00.000+01:00`)
 /// → nástěnný pražský čas. Vrací (datum, začátek|null).
@@ -445,6 +478,51 @@ class NotionClient {
         NotionProps.done: {'checkbox': done}
       }
     });
+  }
+
+  /// Záznamy se štítkem [tag] v rozsahu dní (včetně hotových).
+  Future<List<NotionItem>> itemsWithTag(String tag, DateTime from, DateTime to) async {
+    final res = await _query(
+      NotionIds.testsDataSourceId,
+      filter: buildTagRangeFilter(tag, from, to),
+      properties: _itemProps,
+      legacyDatabaseId: NotionIds.testsDatabaseId,
+    );
+    return res.map(_toItem).toList();
+  }
+
+  /// Změní datum položky (přesun na jinou hodinu / den).
+  Future<void> setDate(String pageId, DateTime date, DateTime? start, DateTime? end) async {
+    await _send('PATCH', '/pages/$pageId', body: {
+      'properties': {
+        NotionProps.date: {'date': notionDateValue(date, start, end)}
+      }
+    });
+  }
+
+  /// Připíše na konec stránky odstavec textu.
+  Future<void> appendParagraph(String pageId, String text) async {
+    await _send('PATCH', '/blocks/$pageId/children', body: {
+      'children': [
+        {
+          'object': 'block',
+          'type': 'paragraph',
+          'paragraph': {
+            'rich_text': [
+              {
+                'text': {'content': _clip(text)}
+              }
+            ]
+          }
+        }
+      ]
+    });
+  }
+
+  /// Přesune stránku do koše (dá se v Notionu obnovit).
+  Future<void> trashPage(String pageId) async {
+    await _send('PATCH', '/pages/$pageId',
+        body: usesDataSource(version) ? {'in_trash': true} : {'archived': true});
   }
 
   static const _itemProps = [

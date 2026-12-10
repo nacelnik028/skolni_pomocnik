@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../bakalari/schedule_sync.dart' as connect;
+import '../core/actual_timetable.dart';
 import '../core/draft.dart';
 import '../core/prague_time.dart';
 import '../core/schedule.dart';
@@ -11,12 +13,19 @@ import '../notion/notion_client.dart';
 import '../notion/offline_queue.dart';
 import '../notifications/notification_service.dart';
 import '../notifications/sync_service.dart';
+import 'data_loader.dart';
 import 'parse_service.dart';
 import 'settings.dart';
 
 class AppState extends ChangeNotifier {
   final AppSettings settings;
+  /// Rozvrh se změnami z Bakalářů (pro resolver).
   late Schedule schedule;
+
+  /// Stálý rozvrh z `rozvrh.json`.
+  late Schedule baseSchedule;
+  ActualTimetable actual = ActualTimetable.empty;
+  bool syncingBakalari = false;
   late SubjectDictionary dict;
   late ParseService parser;
   late DraftBuilder drafts;
@@ -48,18 +57,71 @@ class AppState extends ChangeNotifier {
   }
 
   void _loadData() {
-    try {
-      schedule = Schedule.fromJsonString(settings.scheduleJson ?? defaultScheduleJson);
-    } catch (_) {
-      schedule = Schedule.fromJsonString(defaultScheduleJson);
-    }
-    try {
-      dict = SubjectDictionary.fromJsonString(settings.subjectsJson ?? defaultSubjectsJson);
-    } catch (_) {
-      dict = SubjectDictionary.fromJsonString(defaultSubjectsJson);
-    }
+    final data =
+        LoadedData.fromStrings(settings, defaultScheduleJson, defaultSubjectsJson);
+    baseSchedule = data.baseSchedule;
+    dict = data.dict;
+    actual = cachedActualTimetable(settings);
+    schedule = overlayActual(baseSchedule, actual);
     drafts = DraftBuilder(schedule, dict);
   }
+
+  /// Po stažení nového rozvrhu z Bakalářů.
+  void _reloadActual() {
+    _loadData(); // stálý rozvrh z Bakalářů se mohl změnit
+    parser.update(dict, schedule);
+  }
+
+  bool get hasBakalari => settings.bakalariUrl != null;
+
+  /// Připojí veřejný rozvrh třídy (odkaz z webu školy, bez hesla).
+  Future<connect.BakalariConnectInfo> connectBakalari(String link) async {
+    final info = await connect.connectBakalari(
+      settings: settings,
+      link: link,
+      currentSchedule: baseSchedule,
+      dict: dict,
+      now: now(),
+    );
+    notifyListeners();
+    await syncBakalariNow();
+    return info;
+  }
+
+  /// Změna skupin – stálý rozvrh se stáhne znovu.
+  Future<void> setBakalariGroups(Set<String> groups) async {
+    settings.bakalariGroups = groups.toList()..sort();
+    notifyListeners();
+    await syncBakalariNow();
+  }
+
+  Future<void> disconnectBakalari() async {
+    settings.clearBakalari();
+    _loadData();
+    parser.update(dict, schedule);
+    notifyListeners();
+  }
+
+  /// Stáhne rozvrh z Bakalářů, upraví Notion a obnoví přehled.
+  Future<String?> syncBakalariNow() async {
+    if (!hasBakalari) return null;
+    syncingBakalari = true;
+    notifyListeners();
+    try {
+      if (hasToken) {
+        await refreshUpcoming();
+        return lastBakalariError;
+      }
+      final (_, err) = await syncBakalariOnly(settings);
+      _reloadActual();
+      return err;
+    } finally {
+      syncingBakalari = false;
+      notifyListeners();
+    }
+  }
+
+  String? lastBakalariError;
 
   /// Uloží upravený rozvrh / slovník (po validaci).
   void updateData({String? scheduleJson, String? subjectsJson, bool reset = false}) {
@@ -88,6 +150,8 @@ class AppState extends ChangeNotifier {
     if (hasToken) {
       unawaited(refreshSubjectPages());
       unawaited(refreshUpcoming());
+    } else if (hasBakalari) {
+      unawaited(syncBakalariNow());
     }
   }
 
@@ -130,6 +194,8 @@ class AppState extends ChangeNotifier {
       if (r != null) {
         upcoming = r.items;
         lastSync = DateTime.now();
+        lastBakalariError = r.bakalariError;
+        if (r.bakalari != null) _reloadActual();
       }
     } on NotionOfflineException {
       upcomingError = 'Bez připojení – zobrazuji poslední načtené položky.';

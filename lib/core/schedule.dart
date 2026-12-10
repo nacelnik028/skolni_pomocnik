@@ -123,18 +123,45 @@ class Holiday {
   }
 }
 
+const _actualKind = 'bakalari';
+
 class Schedule {
   final DateTime schoolYearEnd;
   final List<Lesson> lessons;
   final List<Holiday> holidays;
   final List<Teacher> teachers;
 
+  /// Dny se skutečným rozvrhem (z Bakalářů) – přebíjí stálý rozvrh.
+  final Map<DateTime, List<LessonSlot>> overrides;
+
   const Schedule({
     required this.schoolYearEnd,
     required this.lessons,
     required this.holidays,
     this.teachers = const [],
+    this.overrides = const {},
   });
+
+  /// Kopie se skutečnými hodinami pro vybrané dny a volnem navíc.
+  Schedule withOverrides(
+          Map<DateTime, List<LessonSlot>> days, List<Holiday> extraHolidays) =>
+      Schedule(
+        schoolYearEnd: schoolYearEnd,
+        lessons: lessons,
+        holidays: [...holidays, ...extraHolidays],
+        teachers: teachers,
+        overrides: {...overrides, ...days},
+      );
+
+  /// Stálý rozvrh bez změn z Bakalářů.
+  Schedule get base => overrides.isEmpty
+      ? this
+      : Schedule(
+          schoolYearEnd: schoolYearEnd,
+          lessons: lessons,
+          holidays: holidays.where((h) => h.kind != _actualKind).toList(),
+          teachers: teachers,
+        );
 
   static DateTime _parseDate(String s) {
     final d = DateTime.parse(s);
@@ -182,7 +209,9 @@ class Schedule {
   Holiday? nextHoliday(String kind, DateTime today, {bool mustStartAfter = false}) {
     final sorted = [...holidays]..sort((a, b) => a.from.compareTo(b.from));
     for (final h in sorted) {
-      final okKind = kind == 'nejblizsi' ? h.kind != 'svatek' : h.kind == kind;
+      final okKind = kind == 'nejblizsi'
+          ? h.kind != 'svatek' && h.kind != _actualKind
+          : h.kind == kind;
       if (!okKind) continue;
       if (mustStartAfter ? h.from.isAfter(today) : !h.to.isBefore(today)) {
         return h;
@@ -204,6 +233,10 @@ class Schedule {
   /// Všechny hodiny v daný den (prázdniny a parita týdne zohledněny).
   List<LessonSlot> slotsOn(DateTime day) {
     final d = dateOnly(day);
+    final o = overrides[d];
+    if (o != null) {
+      return [...o]..sort((a, b) => a.start.compareTo(b.start));
+    }
     if (holidayOn(d) != null) return const [];
     final week = isoWeekNumber(d);
     final out = <LessonSlot>[];

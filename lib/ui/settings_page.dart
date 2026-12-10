@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_state.dart';
+import '../bakalari/bakalari_client.dart';
+import '../bakalari/public_timetable.dart';
 import '../llm/model_manager.dart';
 import '../notion/notion_client.dart';
 import '../notion/offline_queue.dart';
@@ -32,6 +34,9 @@ class _SettingsPageState extends State<SettingsPage> {
   StreamSubscription<DownloadProgress>? _sub;
   String? _modelError;
   bool? _batteryOk;
+  final _bakaLink = TextEditingController();
+  bool _bakaBusy = false;
+  String? _bakaMsg;
 
   @override
   void initState() {
@@ -44,6 +49,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    _bakaLink.dispose();
     _sub?.cancel();
     super.dispose();
   }
@@ -85,6 +91,61 @@ class _SettingsPageState extends State<SettingsPage> {
       setState(() => _tokenStatus = e.message);
     } finally {
       c.close();
+    }
+  }
+
+  // --- Bakaláři -------------------------------------------------------------
+  Future<void> _bakaConnect() async {
+    if (_bakaLink.text.trim().isEmpty) {
+      setState(() => _bakaMsg = 'Vlož odkaz na veřejný rozvrh třídy.');
+      return;
+    }
+    setState(() {
+      _bakaBusy = true;
+      _bakaMsg = 'Připojuji…';
+    });
+    try {
+      final info = await app.connectBakalari(_bakaLink.text);
+      _bakaLink.clear();
+      setState(() => _bakaMsg = 'Třída ${info.className}, skupina '
+          '${info.groups.isEmpty ? 'celá třída' : info.groups.join(', ')}. '
+          '${app.lastBakalariError ?? app.settings.bakalariStatus ?? ''}');
+    } on BakalariOfflineException catch (e) {
+      setState(() => _bakaMsg = e.toString());
+    } on PublicTimetableException catch (e) {
+      setState(() => _bakaMsg = e.message);
+    } on FormatException {
+      setState(() => _bakaMsg = 'Rozvrh ze stránky se nepodařilo přečíst.');
+    } finally {
+      if (mounted) setState(() => _bakaBusy = false);
+    }
+  }
+
+  Future<void> _bakaToggleGroup(String g, bool on) async {
+    final groups = app.settings.bakalariGroups.toSet();
+    on ? groups.add(g) : groups.remove(g);
+    setState(() {
+      _bakaBusy = true;
+      _bakaMsg = 'Načítám rozvrh pro skupiny ${groups.isEmpty ? '–' : groups.join(', ')}…';
+    });
+    try {
+      await app.setBakalariGroups(groups);
+      setState(() => _bakaMsg = app.lastBakalariError ?? app.settings.bakalariStatus);
+    } finally {
+      if (mounted) setState(() => _bakaBusy = false);
+    }
+  }
+
+  Future<void> _bakaSync() async {
+    setState(() {
+      _bakaBusy = true;
+      _bakaMsg = 'Načítám rozvrh…';
+    });
+    try {
+      final err = await app.syncBakalariNow();
+      setState(() => _bakaMsg = err ?? app.settings.bakalariStatus);
+    } finally {
+      if (mounted) setState(() => _bakaBusy = false);
     }
   }
 
@@ -272,6 +333,118 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                   ],
+                ]),
+
+                const SectionLabel('Bakaláři – změny rozvrhu'),
+                group([
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(app.hasBakalari ? Icons.event_available_rounded : Icons.school_outlined,
+                                color: app.hasBakalari ? p.projekt : cs.onSurfaceVariant),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                  app.hasBakalari
+                                      ? 'Třída ${expectedClassName(s.bakalariClassName ?? '', s.bakalariClassYear, app.now())}'
+                                      : 'Nepřipojeno',
+                                  style: tt.titleMedium),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          app.hasBakalari
+                              ? 'Veřejný rozvrh třídy – bez přihlášení. Stálý rozvrh se bere z Bakalářů, '
+                                  'změny na tento a příští týden. Od září se třída sama posune o ročník '
+                                  '(${s.bakalariClassName ?? ''} → '
+                                  '${bumpGrade(expectedClassName(s.bakalariClassName ?? '', s.bakalariClassYear, app.now()), 1) ?? '?'}).'
+                              : 'Na webu školy otevři Rozvrhy → Třídy → svoje třída a zkopíruj odkaz '
+                                  '(…/bakaweb/Timetable/Public/Permanent/Class/…). Žádné heslo není potřeba.',
+                          style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                        if (!app.hasBakalari) ...[
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _bakaLink,
+                            keyboardType: TextInputType.url,
+                            autocorrect: false,
+                            decoration: const InputDecoration(
+                              labelText: 'Odkaz na veřejný rozvrh třídy',
+                              hintText: 'https://bakalari.skola.cz/bakaweb/Timetable/Public/Permanent/Class/39',
+                            ),
+                            onSubmitted: (_) => _bakaBusy ? null : _bakaConnect(),
+                          ),
+                        ],
+                        if (app.hasBakalari && s.bakalariKnownGroups.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text('Moje skupiny', style: tt.titleSmall),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              for (final g in s.bakalariKnownGroups)
+                                FilterChip(
+                                  label: Text(g),
+                                  selected: s.bakalariGroups.contains(g),
+                                  onSelected: _bakaBusy ? null : (v) => _bakaToggleGroup(g, v),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Hodiny celé třídy platí vždy. Dílny (D1–D3) se střídají, '
+                            'ty není nutné vybírat.',
+                            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (!app.hasBakalari)
+                              FilledButton(
+                                  onPressed: _bakaBusy ? null : _bakaConnect,
+                                  child: const Text('Připojit')),
+                            if (app.hasBakalari) ...[
+                              FilledButton(
+                                  onPressed: _bakaBusy ? null : _bakaSync,
+                                  child: const Text('Načíst změny teď')),
+                              TextButton(
+                                style: TextButton.styleFrom(foregroundColor: cs.error),
+                                onPressed: _bakaBusy
+                                    ? null
+                                    : () async {
+                                        await app.disconnectBakalari();
+                                        setState(() => _bakaMsg = 'Odpojeno – platí zase rozvrh.json.');
+                                      },
+                                child: const Text('Odpojit'),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (_bakaBusy) const Padding(
+                            padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+                        if ((_bakaMsg ?? s.bakalariStatus) != null)
+                          status(Icons.info_outline_rounded, cs.primary, (_bakaMsg ?? s.bakalariStatus)!),
+                      ],
+                    ),
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.edit_calendar_outlined),
+                    title: const Text('Upravovat Notion podle změn'),
+                    subtitle: const Text('Test na odpadlé hodině přesune na další hodinu předmětu; '
+                        'volno a odpadlé hodiny zapíše se štítkem „Změna rozvrhu“.'),
+                    value: s.bakalariAdjustNotion,
+                    onChanged: (v) => setState(() => s.bakalariAdjustNotion = v),
+                  ),
                 ]),
 
                 const SectionLabel('Lokální model (AI)'),
