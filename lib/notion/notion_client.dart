@@ -251,6 +251,27 @@ Map<String, dynamic> buildTagRangeFilter(String tag, DateTime from, DateTime to)
       ]
     };
 
+/// Tělo PATCH, které přidá možnost do Tags a všechny stávající zachová.
+Map<String, dynamic> buildAddTagOptionBody(
+        List<Map> existing, String option, String color) =>
+    {
+      'properties': {
+        NotionProps.tags: {
+          'multi_select': {
+            'options': [
+              for (final o in existing)
+                {
+                  if (o['id'] != null) 'id': o['id'],
+                  'name': o['name'],
+                  if (o['color'] != null) 'color': o['color'],
+                },
+              {'name': option, 'color': color},
+            ]
+          }
+        }
+      }
+    };
+
 /// Notion vlastnost Date pro celodenní / časovou položku.
 Map<String, dynamic> notionDateValue(DateTime date, DateTime? start, DateTime? end) =>
     start == null
@@ -478,6 +499,31 @@ class NotionClient {
         NotionProps.done: {'checkbox': done}
       }
     });
+  }
+
+  /// Zajistí, že vlastnost Tags má možnost [option] (Notion ji při zápisu
+  /// stránky sám nevytvoří). Existující možnosti se pošlou zpátky beze změny
+  /// (s ID), jinak by je Notion smazal.
+  Future<void> ensureTagOption(String option, {String color = 'red'}) async {
+    final path = usesDataSource(version)
+        ? '/data_sources/${NotionIds.testsDataSourceId}'
+        : '/databases/${NotionIds.testsDatabaseId}';
+    final j = await _send('GET', path);
+    final prop = ((j['properties'] as Map?) ?? const {})[NotionProps.tags];
+    if (prop is! Map || prop['multi_select'] is! Map) {
+      throw NotionException('V databázi chybí vlastnost „${NotionProps.tags}“ (multi-select).');
+    }
+    final options = (((prop['multi_select'] as Map)['options'] as List?) ?? const []).cast<Map>();
+    if (options.any((o) => o['name'] == option)) return;
+    try {
+      await _send('PATCH', path, body: buildAddTagOptionBody(options, option, color));
+    } on NotionException catch (e) {
+      throw NotionException(
+          'Nepodařilo se přidat štítek „$option“ (${e.message}). '
+          'Přidej ho v Notionu ručně do vlastnosti Tags.',
+          statusCode: e.statusCode,
+          code: e.code);
+    }
   }
 
   /// Záznamy se štítkem [tag] v rozsahu dní (včetně hotových).

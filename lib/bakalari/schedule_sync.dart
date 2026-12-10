@@ -316,6 +316,7 @@ Future<BakalariSyncReport?> syncBakalari({
           await notion.appendParagraph(m.item.id, m.note);
           moved++;
         }
+        if (plan.create.isNotEmpty) await notion.ensureTagOption(scheduleChangeTag);
         for (final e in plan.create) {
           await notion.createPage(e);
           created++;

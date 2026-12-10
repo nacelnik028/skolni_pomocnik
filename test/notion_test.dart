@@ -225,4 +225,69 @@ void main() {
       expect(items.single.tags, ['Test']);
     });
   });
+
+  group('Štítek „Změna rozvrhu“', () {
+    final existing = [
+      {'id': 'a1', 'name': 'Úkol', 'color': 'blue'},
+      {'id': 'b2', 'name': 'Projekt', 'color': 'green'},
+      {'id': 'c3', 'name': 'Školni IT Support', 'color': 'gray'},
+      {'id': 'd4', 'name': 'Test', 'color': 'red'},
+    ];
+    Map<String, dynamic> ds(List<Map> options) => {
+          'properties': {
+            'Tags': {
+              'id': 't',
+              'type': 'multi_select',
+              'multi_select': {'options': options}
+            }
+          }
+        };
+
+    test('přidá možnost a všechny stávající pošle zpátky i s ID', () async {
+      final sent = <http.Request>[];
+      final c = NotionClient(
+        token: fakeToken,
+        httpClient: MockClient((req) async {
+          sent.add(req);
+          return http.Response.bytes(utf8.encode(jsonEncode(ds(existing))), 200);
+        }),
+      );
+      await c.ensureTagOption('Změna rozvrhu');
+      expect(sent.map((r) => r.method), ['GET', 'PATCH']);
+      expect(sent.last.url.path, '/v1/data_sources/${NotionIds.testsDataSourceId}');
+      final opts = ((jsonDecode(sent.last.body) as Map)['properties']['Tags']['multi_select']
+          ['options'] as List);
+      expect(opts.length, 5);
+      expect(opts.sublist(0, 4), equals(existing));
+      expect(opts.last['name'], 'Změna rozvrhu');
+    });
+
+    test('když už existuje, nic nemění', () async {
+      final sent = <String>[];
+      final c = NotionClient(
+        token: fakeToken,
+        httpClient: MockClient((req) async {
+          sent.add(req.method);
+          return http.Response.bytes(
+              utf8.encode(jsonEncode(ds([...existing, {'id': 'e5', 'name': 'Změna rozvrhu'}]))), 200);
+        }),
+      );
+      await c.ensureTagOption('Změna rozvrhu');
+      expect(sent, ['GET']);
+    });
+
+    test('bez práv na úpravu databáze → rada přidat štítek ručně', () async {
+      final c = NotionClient(
+        token: fakeToken,
+        sleep: (_) async {},
+        httpClient: MockClient((req) async => req.method == 'GET'
+            ? http.Response.bytes(utf8.encode(jsonEncode(ds(existing))), 200)
+            : http.Response(jsonEncode({'code': 'restricted_resource', 'message': 'no'}), 403)),
+      );
+      await expectLater(
+          c.ensureTagOption('Změna rozvrhu'),
+          throwsA(isA<NotionException>()
+              .having((e) => e.message, 'message', contains('ručně'))));
+    });
+  });
 }
