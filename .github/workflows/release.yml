@@ -69,7 +69,8 @@ jobs:
 
   windows:
     needs: test
-    runs-on: windows-latest
+    # Flutter 3.24 zná jen VS 2019/2022; windows-latest už má VS 2026.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
