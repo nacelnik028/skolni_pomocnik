@@ -3,8 +3,10 @@
 /// * Test / úkol zapsaný na hodinu, která odpadla (nebo na den bez školy),
 ///   se přesune na nejbližší další skutečnou hodinu předmětu a do stránky se
 ///   připíše, odkud a proč.
-/// * Volné dny a odpadlé hodiny se zapíšou jako záznamy se štítkem
+/// * Volné dny a dny bez výuky se zapíšou jako záznamy se štítkem
 ///   „Změna rozvrhu“; když změna z Bakalářů zmizí, záznam jde do koše.
+///   Jednotlivé zrušené / přesunuté hodiny upravuje přímo v kalendáři „Škola“
+///   Apps Script (`apps_script/bakalari_kalendar`).
 library;
 
 import 'dart:convert';
@@ -145,7 +147,11 @@ SchedulePlan planScheduleSync({
   }
 
   // --- Záznamy „Změna rozvrhu“ ---------------------------------------------
-  final changes = diffTimetable(base, timetable, today);
+  // Jen volné dny / dny bez výuky. Zrušené hodiny mizí přímo z kalendáře „Škola“
+  // (Apps Script apps_script/bakalari_kalendar), záznam „X odpadá“ by byl navíc –
+  // dřívější takové záznamy se tu smažou jako „zmizelé“.
+  final changes =
+      diffTimetable(base, timetable, today).where((c) => c.kind != ChangeKind.cancelled);
   final desired = <String, NotionEntry>{};
   for (final c in changes) {
     final e = changeEntry(c, dict, subjectPages);

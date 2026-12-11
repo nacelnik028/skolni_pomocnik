@@ -58,8 +58,14 @@ stálý rozvrh, tento a příští týden. Pak:
 - **resolver** počítá se skutečnými hodinami („další hodinu PSI“ přeskočí zrušenou hodinu, volné dny),
 - **test / úkol na zrušené hodině** se v Notionu přesune na nejbližší další hodinu předmětu
   a do stránky se připíše, odkud a proč (úkol na den bez školy → den další hodiny předmětu),
-- **volné dny a zrušené hodiny** se zapíšou do „Testy & úkoly“ se štítkem **Změna rozvrhu**
-  („Volno – Ředitelské volno“, „PSI odpadá“). Když změna zmizí, záznam jde do koše.
+- **volné dny a dny bez výuky** se zapíšou do „Testy & úkoly“ se štítkem **Změna rozvrhu**
+  („Volno – Ředitelské volno“, „Bez výuky – exkurze“). Když změna zmizí, záznam jde do koše,
+- **praxe** je jedna hodina bez ohledu na dílnu (D1–D3); odpadá, jen když nemá praxi žádná dílna.
+
+**Rozvrh v Notion Calendari** (Google kalendář „Škola“) upravuje zvlášť Google Apps Script
+[`apps_script/bakalari_kalendar`](apps_script/bakalari_kalendar/README.md): zrušená hodina zmizí
+a na jejím místě je červené „TVZ – odpadá“ (jen když místo ní nic není), přesunutá se přesune,
+suplování / změna učebny / hodina navíc / exkurze se do kalendáře propíšou – všechny změny červeně. Běží v Google účtu každých 30 minut, nezávisle na aplikaci.
 
 **Další ročník:** třída se pamatuje názvem a školním rokem zadání. Od 1. září se ročník posune
 sám (2.D → 3.D → 4.D) a ID třídy se v Bakalářích dohledá podle názvu. Dokud nová třída v Bakalářích

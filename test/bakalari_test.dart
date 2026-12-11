@@ -322,6 +322,68 @@ void main() {
       expect(d.lessons.map((l) => l.code), ['PRA']);
     });
 
+    test('praxe je jedna hodina: odpadá jen když nemá praxi žádná dílna', () {
+      Map<String, dynamic> day(List<Map<String, dynamic>> atoms) => {
+            'Days': [
+              {
+                'Date': '18.12.',
+                'DayOff': false,
+                'DayOffName': '',
+                'Hours': [
+                  {'Begin': '12:25:00', 'End': '13:10:00', 'Atoms': atoms},
+                  {'Begin': '13:15:00', 'End': '14:00:00', 'Atoms': atoms},
+                ],
+              }
+            ]
+          };
+      final removedD1 = _removedAtom('Zrušeno (PRA, Čulík Štěpán)');
+      // vybraná skupina D1, D1 odpadá, D2 a D3 ne → praxe pořád je
+      final d = parsePublicWeek(
+              day([removedD1, _atom('PRA', 'D2'), _atom('PRA', 'D3')]), {'1', 'D1'}, dict, now)
+          .single;
+      expect(d.lessons.map((l) => l.code), ['PRA']);
+      expect(hhmm(d.lessons.single.end), '14:00');
+      // odpadají všechny tři → praxe není
+      final none = parsePublicWeek(day([removedD1, removedD1, removedD1]), {'1', 'D1'}, dict, now);
+      expect(none.single.lessons, isEmpty);
+    });
+
+    test('exkurze (Absences) je důvod dne bez výuky', () {
+      final data = {
+        'Days': [
+          {
+            'Date': '17.12.',
+            'DayOff': false,
+            'DayOffName': '',
+            'Hours': [
+              {'Begin': '08:00:00', 'End': '08:45:00', 'Atoms': <Map>[]},
+            ],
+            'Absences': [
+              {
+                'Caption': 'ex',
+                'TooltipDetails':
+                    '{"removedinfo":"exkurze","day":"17.12.2026 (čtvrtek)","time":"7:05 - 16:35","isSupervision":false}',
+                'Begin': '07:05:00',
+                'End': '16:35:00',
+                'IsSupervision': false,
+              }
+            ],
+          },
+          {
+            'Date': '18.12.',
+            'DayOff': false,
+            'DayOffName': '',
+            'Hours': [
+              {'Begin': '09:45:00', 'End': '10:30:00', 'Atoms': [_atom('MAT', '')]},
+            ],
+          },
+        ]
+      };
+      final d = parsePublicWeek(data, g1, dict, now).first;
+      expect(d.lessons, isEmpty);
+      expect(d.removalNoteFor(wall(2026, 12, 17, 8, 0), wall(2026, 12, 17, 8, 45)), 'exkurze');
+    });
+
     test('zrušená hodina a volný den', () {
       final tt = week();
       final wed = tt.dayOf(wall(2026, 12, 16))!;
@@ -408,9 +470,10 @@ void main() {
         notionItem('y', 'MAT odpadá', wall(2026, 12, 18),
             start: wall(2026, 12, 18, 9, 45), tag: scheduleChangeTag),
       ]);
-      expect(p.create.map((e) => e.title),
-          unorderedEquals(['ANJ odpadá', 'Volno – Ředitelské volno']));
-      expect(p.trash.map((t) => t.id), ['y']);
+      // Zrušené hodiny mizí přímo z kalendáře „Škola“ → v Notionu jen volné dny,
+      // staré záznamy „X odpadá“ jdou do koše.
+      expect(p.create.map((e) => e.title), ['Volno – Ředitelské volno']);
+      expect(p.trash.map((t) => t.id), unorderedEquals(['x', 'y']));
       final volno = p.create.singleWhere((e) => e.title.startsWith('Volno'));
       expect(volno.allDay, isTrue);
       expect(jsonEncode(buildCreatePageBody(volno)), contains('Důvod: Ředitelské volno'));
@@ -421,10 +484,6 @@ void main() {
         notionItem('a', 'Test z PSI – DHCP', wall(2026, 12, 16),
             start: wall(2026, 12, 16, 11, 35), end: wall(2026, 12, 16, 12, 20), subject: 'PSI'),
       ], [
-        notionItem('x', 'PSI odpadá', wall(2026, 12, 16),
-            start: wall(2026, 12, 16, 8, 50), tag: scheduleChangeTag),
-        notionItem('z', 'ANJ odpadá', wall(2026, 12, 15),
-            start: wall(2026, 12, 15, 11, 35), tag: scheduleChangeTag),
         notionItem('v', 'Volno – Ředitelské volno', wall(2026, 12, 17), tag: scheduleChangeTag),
       ]);
       expect(p.isEmpty, isTrue);

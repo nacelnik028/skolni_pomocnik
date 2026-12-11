@@ -186,11 +186,16 @@ List<String> groupNamesIn(Map<String, dynamic> data) {
 /// Celotřídní atom (bez skupiny) platí vždy. Když žádný nesedí, ale všechny
 /// atomy jsou stejný předmět (dílny D1–D3 se střídají), vezme se ten předmět.
 List<Map> _myAtoms(List atoms, Set<String> groups) {
-  final real = atoms.cast<Map>().where((a) => _s(a['Type']) == 'atom' && _s(a['SubjectAbbrev']).isNotEmpty);
+  final all = atoms.cast<Map>().where((a) => _s(a['Type']) == 'atom' && _s(a['SubjectAbbrev']).isNotEmpty);
+  // Praxe je jedna hodina bez ohledu na dílnu (D1–D3): odpadá, jen když nemá
+  // praxi žádná dílna; učitel a místnost se nesledují.
+  final praxe = all.where(_isPraxe).toList();
+  final real = all.where((a) => !_isPraxe(a));
   final mine = real.where((a) {
     final g = _groupsOf(a);
     return g.isEmpty || g.any(groups.contains);
   }).toList();
+  if (praxe.isNotEmpty) mine.add(_mergePraxe(praxe));
   if (mine.isNotEmpty) return mine;
   // Střídání (dílny D1–D3): jen když student nemá žádnou skupinu z té řady.
   // Hodina jen pro skupinu 2 se skupině 1 nepřidá.
@@ -199,6 +204,22 @@ List<Map> _myAtoms(List atoms, Set<String> groups) {
   final subjects = real.map((a) => _s(a['SubjectAbbrev'])).toSet();
   if (foreign && subjects.length == 1 && real.length > 1) return [real.first];
   return const [];
+}
+
+bool _isPraxe(Map a) =>
+    _s(a['SubjectAbbrev']).toUpperCase() == 'PRA' || _s(a['SubjectText']).toLowerCase() == 'praxe';
+
+/// Praxe všech dílen v jedné hodině → jeden atom (místnosti a učitelé spojené, beze změn).
+Map _mergePraxe(List<Map> atoms) {
+  List<String> uniq(Iterable<String> xs) => xs.where((x) => x.isNotEmpty).toSet().toList();
+  return {
+    ...atoms.first,
+    'GroupsNames': '',
+    'Room': uniq(atoms.map((a) => _s(a['Room']))).join(' / '),
+    'TeacherFullname': uniq(atoms.map((a) => stripTitles(_s(a['TeacherFullname'])))).join(' / '),
+    'HasChanged': false,
+    'ChangeInfo': '',
+  };
 }
 
 /// Řada skupin: „D1“ → „D“, „1“ → „“.
@@ -402,6 +423,20 @@ List<ActualDay> parsePublicWeek(Map<String, dynamic> data, Set<String> groups,
           changeNote: _s(a['ChangeInfo']),
         ));
       }
+    }
+    // Akce (exkurze, výlet …): u dne v „Absences“, hodiny v tu dobu chybí.
+    for (final ab in ((day['Absences'] as List?) ?? const []).whereType<Map>()) {
+      if (ab['IsSupervision'] == true) continue;
+      final s = _minutes(ab['Begin']), e = _minutes(ab['End']);
+      if (s == null || e == null) continue;
+      var name = _s(ab['Caption']);
+      try {
+        final t = jsonDecode(_s(ab['TooltipDetails']));
+        if (t is Map && _s(t['removedinfo']).isNotEmpty) name = _s(t['removedinfo']);
+      } catch (_) {}
+      if (name.isEmpty) continue;
+      removals.add(ActualRemoval(
+          date.add(Duration(minutes: s)), date.add(Duration(minutes: e)), 'Removed', name));
     }
     if (!off) workDays++;
     out.add(ActualDay(
