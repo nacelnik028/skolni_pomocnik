@@ -73,6 +73,10 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      # flutter-action rozbaluje SDK přes unzip, který runner windows-2022 už nemá.
+      - name: unzip pro flutter-action
+        shell: pwsh
+        run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
