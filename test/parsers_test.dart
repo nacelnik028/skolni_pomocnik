@@ -331,7 +331,7 @@ void main() {
 
   group('Víc předmětů v jedné zprávě', () {
     const text = '14.12. piseme z kybezu, hardwaru a operacnich systemu, '
-        'z kybezu piseme na "služby operačního systému Windows, oprávnění k souborům v Windows", '
+        'z kdybezu piseme na "služby operačního systému Windows, oprávnění k souborům v Windows", '
         'z hardwaru piseme z "wifi, nfc, rfid, monitory, grafické karty" '
         'a z operacnich systemu piseme na "UEFI"';
 

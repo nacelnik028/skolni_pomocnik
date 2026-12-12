@@ -125,15 +125,37 @@ class FallbackParser {
 
     final order = <String>[];
     final clauseCodes = <List<String>>[];
+    final hitWords = <String, Set<String>>{}; // předmět → slova, kterými padl
     for (final (s, e) in clauses) {
-      final codes =
-          dict.findAll(masked.substring(s, e)).map((h) => h.subject.code).toSet().toList();
+      final part = masked.substring(s, e);
+      final partNorm = maskedNorm.substring(s, e);
+      final hits = dict.findAll(part);
+      final codes = hits.map((h) => h.subject.code).toSet().toList();
       clauseCodes.add(codes);
+      for (final h in hits) {
+        hitWords.putIfAbsent(h.subject.code, () => {})
+            .add(partNorm.substring(h.start, h.end));
+      }
       for (final c in codes) {
         if (!order.contains(c)) order.add(c);
       }
     }
     if (order.length < 2) return null;
+
+    // Překlep v už zmíněném předmětu („z kybezu …, z kdybezu píšeme na …“):
+    // slovo za předložkou se porovná se slovy, kterými předměty padly.
+    for (var i = 0; i < clauses.length; i++) {
+      if (clauseCodes[i].isNotEmpty) continue;
+      final m = RegExp(r'^\s*(?:z|ze|do|na|u)\s+([a-z]{4,})')
+          .firstMatch(maskedNorm.substring(clauses[i].$1, clauses[i].$2));
+      if (m == null) continue;
+      final word = m[1]!;
+      final close = [
+        for (final e in hitWords.entries)
+          if (e.value.any((w) => _typoClose(word, w))) e.key,
+      ];
+      if (close.length == 1) clauseCodes[i] = close;
+    }
 
     // Úsek bez předmětu (např. druhé téma za čárkou) patří k předchozímu.
     final owner = List<String?>.filled(clauses.length, null);
@@ -203,6 +225,26 @@ class FallbackParser {
           typeFromKeyword: (ownType ?? globalType) != null));
     }
     return out;
+  }
+
+  /// Překlep: slova se liší o pár vložených, chybějících nebo jiných hlásek
+  /// (1 u krátkých slov, 2 od 7 znaků).
+  static bool _typoClose(String a, String b) {
+    if (a == b) return true;
+    if (a.length < 4 || b.length < 4) return false;
+    final limit = (a.length < b.length ? a.length : b.length) >= 7 ? 2 : 1;
+    if ((a.length - b.length).abs() > limit) return false;
+    var prev = List.generate(b.length + 1, (j) => j);
+    for (var i = 1; i <= a.length; i++) {
+      final cur = List.filled(b.length + 1, 0)..[0] = i;
+      for (var j = 1; j <= b.length; j++) {
+        final c = a[i - 1] == b[j - 1] ? 0 : 1;
+        final best = prev[j] + 1 < cur[j - 1] + 1 ? prev[j] + 1 : cur[j - 1] + 1;
+        cur[j] = best < prev[j - 1] + c ? best : prev[j - 1] + c;
+      }
+      prev = cur;
+    }
+    return prev[b.length] <= limit;
   }
 
   /// Rozdělení „v pondělí test z KYB a ve středu odevzdat projekt do VWA“.
