@@ -80,17 +80,27 @@ class SubjectDictionary {
   /// Najde všechny výskyty předmětů (podle aliasů, příp. i témat).
   List<SubjectHit> findAll(String text, {bool includeTopics = false}) {
     final tokens = tokenize(normalize(text));
-    final hits = <SubjectHit>[];
+    final aliasHits = <SubjectHit>[];
+    final topicHits = <SubjectHit>[];
     for (final s in subjects) {
       for (final alias in s.aliases) {
-        hits.addAll(_match(tokens, alias, s, false));
+        aliasHits.addAll(_match(tokens, alias, s, false));
       }
-      if (includeTopics) {
-        for (final t in s.topics) {
-          hits.addAll(_match(tokens, t, s, true));
-        }
+      for (final t in s.topics) {
+        topicHits.addAll(_match(tokens, t, s, true));
       }
     }
+    // Víceslovné téma jiného předmětu přebije alias uvnitř něj
+    // („grafické karty“ je HW, ne „grafika“ = PGR).
+    bool insideOtherTopic(SubjectHit a) => topicHits.any((t) =>
+        t.subject.code != a.subject.code &&
+        t.end - t.start > a.end - a.start &&
+        t.start <= a.start &&
+        t.end >= a.end);
+    final hits = [
+      ...aliasHits.where((a) => !insideOtherTopic(a)),
+      if (includeTopics) ...topicHits,
+    ];
     hits.sort((a, b) => a.start.compareTo(b.start));
     return hits;
   }

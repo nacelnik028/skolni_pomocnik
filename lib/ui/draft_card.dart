@@ -79,7 +79,9 @@ class DraftCard extends StatelessWidget {
               ],
             ),
           ),
-          if (sel != null && !sel.allDay && daySlots.isNotEmpty)
+          if (sel != null &&
+              !sel.allDay &&
+              daySlots.any((s) => sel.slot != null ? sel.slot == s : sel.start == s.start))
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 14, 10, 0),
               child: _DayLine(slots: daySlots, selected: sel, color: accent),

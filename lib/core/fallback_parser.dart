@@ -75,6 +75,8 @@ class FallbackParser {
   /// Jako [parse], navíc u každé položky řekne, jestli typ určilo klíčové
   /// slovo (jinak je typ jen výchozí odhad).
   List<RuleItem> parseDetailed(String input) {
+    final multi = parseMultiSubject(input);
+    if (multi != null) return multi;
     final out = <RuleItem>[];
     for (final seg in _split(input)) {
       final it = _parseSegment(seg);
@@ -89,6 +91,116 @@ class FallbackParser {
     if (out.isEmpty) {
       out.add(RuleItem(_parseSegment(input),
           typeFromKeyword: typeKeyword(normalize(input)) != null));
+    }
+    return out;
+  }
+
+  static final _quoteRe = RegExp('["„“”«»]([^"„“”«»]*)["„“”«»]');
+
+  /// Zpráva o víc předmětech → jedna položka na předmět.
+  ///
+  /// „14.12. píšeme z kybezu, hardwaru a OS, z kybezu na "služby, oprávnění",
+  /// z hardwaru z "wifi, monitory" a z OS na "UEFI"“ → KYB, HW, OSY, každý
+  /// se svým tématem a společným datem.
+  ///
+  /// Věta se rozdělí na úseky podle čárek a „a“ (mimo uvozovky). Téma
+  /// i termín předmětu se berou z úseků, kde je předmět sám; čeho tam není,
+  /// to se vezme z celé věty. Null = věta zmiňuje nejvýš jeden předmět.
+  List<RuleItem>? parseMultiSubject(String input) {
+    // Text v uvozovkách je téma: předměty v něm nehledat, nedělit ho.
+    var masked = input;
+    for (final m in _quoteRe.allMatches(input)) {
+      masked = masked.replaceRange(m.start + 1, m.end - 1,
+          ' ' * (m.end - m.start - 2));
+    }
+    final maskedNorm = normalize(masked);
+
+    final clauses = <(int, int)>[];
+    var start = 0;
+    for (final m in RegExp(r'\s*[,;]\s*|\s+a\s+').allMatches(maskedNorm)) {
+      clauses.add((start, m.start));
+      start = m.end;
+    }
+    clauses.add((start, input.length));
+
+    final order = <String>[];
+    final clauseCodes = <List<String>>[];
+    for (final (s, e) in clauses) {
+      final codes =
+          dict.findAll(masked.substring(s, e)).map((h) => h.subject.code).toSet().toList();
+      clauseCodes.add(codes);
+      for (final c in codes) {
+        if (!order.contains(c)) order.add(c);
+      }
+    }
+    if (order.length < 2) return null;
+
+    // Úsek bez předmětu (např. druhé téma za čárkou) patří k předchozímu.
+    final owner = List<String?>.filled(clauses.length, null);
+    String? last;
+    for (var i = 0; i < clauses.length; i++) {
+      final codes = clauseCodes[i];
+      if (codes.length == 1) {
+        last = codes.first;
+        owner[i] = last;
+      } else if (codes.isEmpty) {
+        owner[i] = last;
+      } else {
+        last = null;
+      }
+    }
+
+    final globalWhen = _parseWhen(maskedNorm) ?? WhenSpec.unknown;
+    final globalType = typeKeyword(maskedNorm);
+    final out = <RuleItem>[];
+    for (final code in order) {
+      final own = [
+        for (var i = 0; i < clauses.length; i++)
+          if (owner[i] == code) clauses[i],
+      ];
+      final ownText = own.map((c) => input.substring(c.$1, c.$2)).join(', ');
+      final ownNorm = own.map((c) => maskedNorm.substring(c.$1, c.$2)).join(', ');
+
+      // Téma: uvozovky, které začínají v úsecích předmětu.
+      final topics = <String>[
+        for (final m in _quoteRe.allMatches(input))
+          if (own.any((c) => m.start >= c.$1 && m.start < c.$2) &&
+              m[1]!.trim().isNotEmpty)
+            m[1]!.trim(),
+      ];
+      var description = topics.join(', ');
+      if (description.isEmpty && own.isNotEmpty) {
+        description = _parseDescription(
+            ownText, normalize(ownText), dict.findAll(ownText));
+        if (description.isEmpty) {
+          final m = RegExp(
+                  r'\b(?:test\w*|pisemk\w*|pise\w*|pisu|zkous\w*|ukol\w*|du)\s+(?:(?:na|z|ze|o)\s+)?(.+)$')
+              .firstMatch(ownNorm);
+          final rest = m?[1]?.trim();
+          if (rest != null &&
+              rest.isNotEmpty &&
+              dict.findCodes(rest).isEmpty &&
+              _parseWhen(rest) == null) {
+            final from = ownNorm.length - rest.length;
+            description = ownText.substring(from).trim();
+          }
+        }
+      }
+
+      final when = (own.isEmpty ? null : _parseWhen(ownNorm)) ?? globalWhen;
+      final ownType = own.isEmpty ? null : typeKeyword(ownNorm);
+      final teacher = own.isEmpty ? null : _teacherIn(ownText);
+      final item = ParsedItem(
+        subject: code,
+        teacher: teacher?.surname,
+        type: ownType ?? globalType ?? ItemType.ukol,
+        title: '',
+        description: description,
+        when: when,
+        unclear: [if (when.kind == WhenKind.neurceno) 'kdy'],
+      );
+      out.add(RuleItem(item.copyWith(title: buildTitle(item, dict)),
+          typeFromKeyword: (ownType ?? globalType) != null));
     }
     return out;
   }

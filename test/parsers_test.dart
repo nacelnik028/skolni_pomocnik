@@ -328,4 +328,68 @@ void main() {
       expect(r.map((e) => e.when.days), [3, 4]);
     });
   });
+
+  group('Víc předmětů v jedné zprávě', () {
+    const text = '14.12. piseme z kybezu, hardwaru a operacnich systemu, '
+        'z kybezu piseme na "služby operačního systému Windows, oprávnění k souborům v Windows", '
+        'z hardwaru piseme z "wifi, nfc, rfid, monitory, grafické karty" '
+        'a z operacnich systemu piseme na "UEFI"';
+
+    test('jedna položka na předmět, celé téma, společné datum', () {
+      final r = fb.parse(text);
+      expect(r.map((e) => e.subject), ['KYB', 'HW', 'OSY']);
+      expect(r.map((e) => e.description), [
+        'služby operačního systému Windows, oprávnění k souborům v Windows',
+        'wifi, nfc, rfid, monitory, grafické karty',
+        'UEFI',
+      ]);
+      for (final e in r) {
+        expect(e.type, ItemType.test);
+        expect(e.when.kind, WhenKind.datum);
+        expect((e.when.day, e.when.month), (14, 12));
+        expect(e.when.time, isNull);
+      }
+    });
+
+    test('každý předmět se svým termínem a typem', () {
+      final r = fb.parse('v pondělí test z kyberu a příští středu odevzdat projekt do VWA');
+      expect(r.map((e) => e.subject), ['KYB', 'VWA']);
+      expect(r[0].type, ItemType.test);
+      expect(r[0].when.weekday, 1);
+      expect(r[1].type, ItemType.odevzdat);
+      expect((r[1].when.weekday, r[1].when.weekOffset), (3, 1));
+    });
+
+    test('výčet předmětů bez témat', () {
+      final r = fb.parse('zitra test z matiky, cestiny a angliny');
+      expect(r.map((e) => e.subject), ['MAT', 'CJL', 'ANJ']);
+      expect(r.every((e) => e.when.days == 1 && e.type == ItemType.test), isTrue);
+    });
+
+    test('Windows v tématu není předmět OSY', () {
+      expect(dict.findCodes('služby operačního systému Windows'), {'OSY'});
+      expect(dict.findCodes('test z kybezu'), {'KYB'});
+      expect(dict.findCodes('grafické karty'), isEmpty);
+      expect(dict.mentions('grafické karty', 'HW'), isTrue);
+    });
+  });
+
+  group('Čas od modelu', () {
+    ParsedItem timed(String t) => ParsedItem(
+        subject: 'KYB',
+        type: ItemType.test,
+        title: '',
+        description: '',
+        when: WhenSpec(WhenKind.datum, day: 14, month: 12, time: t),
+        unclear: const []);
+
+    test('čas, který ve zprávě není, se zahodí', () {
+      expect(dropUnmentionedTime(timed('18:04'), '14.12. test z kyberu').when.time, isNull);
+    });
+
+    test('napsaný čas zůstane', () {
+      expect(dropUnmentionedTime(timed('10:45'), '14.12. v 10:45 test z kyberu').when.time, '10:45');
+      expect(dropUnmentionedTime(timed('15:00'), 'zitra ve 3 test z kyberu').when.time, '15:00');
+    });
+  });
 }

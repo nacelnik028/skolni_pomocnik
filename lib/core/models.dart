@@ -91,7 +91,7 @@ class WhenSpec {
 
   static const unknown = WhenSpec(WhenKind.neurceno);
 
-  WhenSpec copyWith({String? time}) => WhenSpec(kind,
+  WhenSpec copyWith({String? time, bool clearTime = false}) => WhenSpec(kind,
       count: count,
       days: days,
       weekday: weekday,
@@ -99,7 +99,7 @@ class WhenSpec {
       day: day,
       month: month,
       year: year,
-      time: time ?? this.time,
+      time: clearTime ? null : (time ?? this.time),
       holiday: holiday);
 
   Map<String, dynamic> toJson() {

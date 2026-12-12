@@ -221,6 +221,30 @@ ParsedItem _reconcile(ParsedItem item, String text, SubjectDictionary dict,
   return out;
 }
 
+/// Čas od modelu, který ve zprávě není, se zahodí. Model jinak občas opíše
+/// aktuální čas ze zadání („Dnes je …, 18:04“) jako čas písemky.
+ParsedItem dropUnmentionedTime(ParsedItem item, String text) {
+  final t = item.when.time;
+  if (t == null) return item;
+  final parts = t.split(':');
+  final h = int.tryParse(parts[0]);
+  final m = parts.length > 1 ? int.tryParse(parts[1]) : null;
+  if (h == null || m == null) {
+    return item.copyWith(when: item.when.copyWith(clearTime: true));
+  }
+  final n = normalize(text);
+  final hours = {h, if (h > 12) h - 12};
+  final mentioned = hours.any((x) {
+    final full = RegExp('(^|[^0-9])0?$x[:.]${m.toString().padLeft(2, '0')}(?![0-9])');
+    final whole = m == 0 &&
+        RegExp('\\bv[e]?\\s+0?$x(\\s*(h|hod\\w*))?(?![0-9.:/])').hasMatch(n);
+    return full.hasMatch(n) || whole;
+  });
+  return mentioned
+      ? item
+      : item.copyWith(when: item.when.copyWith(clearTime: true));
+}
+
 /// Kontrola modelu pravidly. Malý model se u jednoznačných slov občas splete
 /// („zítra DÚ“ → test na dnešek), pravidla jsou na ně spolehlivá:
 /// - jednoznačný časový údaj z pravidel přebije termín modelu,

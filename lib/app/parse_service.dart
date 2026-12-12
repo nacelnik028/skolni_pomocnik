@@ -44,6 +44,13 @@ class ParseService {
       {required bool useModel, required String modelId}) async {
     final sw = Stopwatch()..start();
     String? err;
+    // Víc předmětů najednou: malý model je mezi sebou plete a krájí témata,
+    // pravidla je rozdělí spolehlivě (a hned).
+    final multi = _fallback.parseMultiSubject(text);
+    if (multi != null) {
+      return ParseResult(multi.map((r) => r.item).toList(),
+          fromModel: false, elapsed: sw.elapsed);
+    }
     if (useModel && _warming) {
       err = 'Model se ještě připravuje (jen po instalaci, asi 1,5 min).';
     } else if (useModel) {
@@ -60,6 +67,7 @@ class ParseService {
           final items = mergeWithRules(
                   parseLlmOutput(raw, dict), _fallback.parseDetailed(text))
               .map((i) => reconcileModelItem(i, text, dict, schedule.teachers))
+              .map((i) => dropUnmentionedTime(i, text))
               .toList();
           return ParseResult(items, fromModel: true, elapsed: sw.elapsed);
         }
