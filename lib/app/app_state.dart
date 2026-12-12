@@ -146,6 +146,8 @@ class AppState extends ChangeNotifier {
   Future<void> startBackgroundWork() async {
     if (settings.useModel) {
       unawaited(parser.warmUp(settings.modelId).catchError((_) {}));
+    } else {
+      unawaited(parser.refreshStatus(useModel: false, modelId: settings.modelId));
     }
     if (hasToken) {
       unawaited(refreshSubjectPages());

@@ -13,6 +13,7 @@ import '../llm/model_manager.dart';
 import '../notion/notion_client.dart';
 import '../notion/offline_queue.dart';
 import '../notifications/notification_service.dart';
+import 'model_status.dart';
 import 'theme.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -150,6 +151,9 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   // --- Model -----------------------------------------------------------------
+  Future<void> _refreshStatus() => app.parser.refreshStatus(
+      useModel: app.settings.useModel, modelId: app.settings.modelId);
+
   void _download(ModelInfo m) {
     setState(() {
       _downloading = m.id;
@@ -165,9 +169,17 @@ class _SettingsPageState extends State<SettingsPage> {
       onDone: () async {
         setState(() => _downloading = null);
         await _refreshModels();
-        if (_ready[m.id] == true && app.settings.modelId == m.id) {
-          unawaited(app.parser.warmUp(m.id).catchError((_) {}));
+        if (_ready[m.id] == true) {
+          // Stažený model se rovnou vybere, když ten vybraný stažený není.
+          if (_ready[app.settings.modelId] != true) {
+            setState(() => app.settings.modelId = m.id);
+          }
+          if (app.settings.modelId == m.id) {
+            await app.parser.worker.stop();
+            unawaited(app.parser.warmUp(m.id).catchError((_) {}));
+          }
         }
+        await _refreshStatus();
       },
       cancelOnError: true,
     );
@@ -454,8 +466,15 @@ class _SettingsPageState extends State<SettingsPage> {
                     title: const Text('Rozebírat větu modelem'),
                     subtitle: const Text('Vypnuto = jen záložní parser na pravidlech.'),
                     value: s.useModel,
-                    onChanged: (v) => setState(() => s.useModel = v),
+                    onChanged: (v) {
+                      setState(() => s.useModel = v);
+                      if (v) {
+                        unawaited(app.parser.warmUp(s.modelId).catchError((_) {}));
+                      }
+                      unawaited(_refreshStatus());
+                    },
                   ),
+                  ModelStatusTile(parser: app.parser),
                   const Divider(),
                   for (final m in availableModels)
                     RadioListTile<String>(
@@ -463,7 +482,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       groupValue: s.modelId,
                       onChanged: (v) {
                         setState(() => s.modelId = v!);
-                        unawaited(app.parser.worker.stop());
+                        unawaited(app.parser.worker.stop().then((_) {
+                          if (s.useModel && _ready[v] == true) {
+                            return app.parser.warmUp(v!).catchError((_) {});
+                          }
+                        }).then((_) => _refreshStatus()));
                       },
                       title: Text(m.label),
                       subtitle: Text(
@@ -481,6 +504,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                     await app.parser.worker.stop();
                                     await app.parser.models.delete(m);
                                     await _refreshModels();
+                                    await _refreshStatus();
                                   })
                               : IconButton.filledTonal(
                                   tooltip: 'Stáhnout',

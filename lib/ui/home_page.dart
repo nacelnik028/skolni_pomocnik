@@ -7,11 +7,13 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_state.dart';
+import '../app/parse_service.dart';
 import '../core/draft.dart';
 import '../core/llm_output.dart';
 import '../notion/notion_client.dart';
 import '../notion/offline_queue.dart';
 import 'draft_card.dart';
+import 'model_status.dart';
 import 'theme.dart';
 
 class HomePage extends StatefulWidget {
@@ -28,6 +30,7 @@ class _HomePageState extends State<HomePage> {
   bool _listening = false;
   bool _busy = false;
   String? _info;
+  ParseResult? _result;
   List<Draft> _drafts = [];
   final _saving = <int>{};
 
@@ -73,6 +76,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _busy = true;
       _info = null;
+      _result = null;
     });
     try {
       final now = app.now();
@@ -84,9 +88,10 @@ class _HomePageState extends State<HomePage> {
       }).toList();
       setState(() {
         _drafts = drafts;
+        _result = r;
         _info = r.fromModel
-            ? 'Rozebráno modelem (${(r.elapsed.inMilliseconds / 1000).toStringAsFixed(1)} s)'
-            : 'Rozebráno pravidly${r.modelError != null ? ' – ${r.modelError}' : ''}';
+            ? 'Rozebráno modelem ${r.modelLabel ?? ''} (${(r.elapsed.inMilliseconds / 1000).toStringAsFixed(1)} s)'
+            : 'Rozebráno pravidly, ne modelem';
       });
     } catch (e) {
       setState(() => _info = 'Chyba: $e');
@@ -215,6 +220,8 @@ class _HomePageState extends State<HomePage> {
                                 const SizedBox(height: 2),
                                 Text('${_dny[now.weekday - 1]} ${now.day}. ${_mesice[now.month - 1]}',
                                     style: tt.headlineMedium),
+                                const SizedBox(height: 10),
+                                ModelStatusChip(parser: app.parser),
                               ],
                             ),
                           ),
@@ -244,11 +251,16 @@ class _HomePageState extends State<HomePage> {
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
                       child: _busy
-                          ? _ParsingCard(key: const ValueKey('busy'), model: app.settings.useModel)
+                          ? _ParsingCard(key: const ValueKey('busy'), parser: app.parser)
                           : _drafts.isEmpty
                               ? _emptyHint(context)
                               : const SizedBox.shrink(key: ValueKey('none')),
                     ),
+                    if (!_busy && _result != null && _drafts.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: ParseSourceBanner(result: _result!),
+                      ),
                     for (var i = 0; i < _drafts.length; i++)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -405,8 +417,8 @@ class _HomePageState extends State<HomePage> {
 
 /// Karta, která drží místo, než parser vrátí výsledek.
 class _ParsingCard extends StatelessWidget {
-  final bool model;
-  const _ParsingCard({super.key, required this.model});
+  final ParseService parser;
+  const _ParsingCard({super.key, required this.parser});
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -421,8 +433,18 @@ class _ParsingCard extends StatelessWidget {
             children: [
               Text('Rozebírám větu…', style: tt.titleMedium),
               const SizedBox(height: 4),
-              Text(model ? 'Lokální model to obvykle zvládne do půl minuty.' : 'Jen okamžik.',
-                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+              ValueListenableBuilder<ModelStatus>(
+                valueListenable: parser.status,
+                builder: (context, st, _) => Text(
+                    switch (st.phase) {
+                      ModelPhase.loading =>
+                        'Čekám, až se načte model ${st.modelLabel ?? ''} (po startu i minutu).',
+                      ModelPhase.working =>
+                        'Přemýšlí lokální model ${st.modelLabel ?? ''}, obvykle do půl minuty.',
+                      _ => 'Jen okamžik.',
+                    },
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+              ),
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
