@@ -2,7 +2,7 @@
  * Bakaláři → Google kalendář „Škola“ (zobrazený v Notion Calendari)
  * ===================================================================
  *
- * Každých 30 minut stáhne veřejný rozvrh třídy (tento a příští týden, bez
+ * Každých 10 minut stáhne veřejný rozvrh třídy (tento a příští týden, bez
  * přihlášení) a upraví hodiny v kalendáři „Škola“ tak, aby odpovídaly
  * skutečnosti:
  *
@@ -32,10 +32,10 @@
  *      zapne Calendar API; skript ho volá přímo přes CalApi).
  *   3. Nahoře vyber funkci „zkusitNanecisto“ → Spustit → povol přístup
  *      (kalendář, stahování rozvrhu, spouštěče). V protokolu uvidíš, co by se změnilo.
- *   4. Vyber funkci „nastavit“ → Spustit. Hotovo, dál to běží samo každých 30 minut.
+ *   4. Vyber funkci „nastavit“ → Spustit. Hotovo, dál to běží samo každých 10 minut.
  *
  * Funkce k ručnímu spuštění:
- *   nastavit()           – první spuštění: povolení + spouštěč každých 30 min
+ *   nastavit()           – první spuštění: povolení + spouštěč každých 10 min
  *   synchronizovat()     – jedna synchronizace hned teď
  *   zkusitNanecisto()    – jen vypíše, co by se změnilo (nic nezapíše)
  *   vratitVse()          – vrátí kalendář do původního stavu a vypne spouštěč
@@ -81,8 +81,8 @@ function nastavit() {
   ScriptApp.getProjectTriggers()
     .filter(t => t.getHandlerFunction() === 'synchronizovat')
     .forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('synchronizovat').timeBased().everyMinutes(30).create();
-  Logger.log('Spouštěč nastaven: synchronizace každých 30 minut.');
+  ScriptApp.newTrigger('synchronizovat').timeBased().everyMinutes(10).create();
+  Logger.log('Spouštěč nastaven: synchronizace každých 10 minut.');
   synchronizovat();
 }
 
@@ -636,6 +636,17 @@ function stripTitles_(name) {
   return s_(name).split(/\s+/).filter(w => w && !/\.$/.test(w) && w.indexOf(',') < 0).join(' ');
 }
 
+/**
+ * „Suplování: Geprt Martin (Gp)“ → „Martin Geprt“. U suplování ve stejném předmětu
+ * mají Bakaláři v TeacherFullname dál původního učitele, suplující je jen tady.
+ */
+function substituteOf_(info) {
+  const m = /^\s*supl\S*\s*:\s*([^,(]+?)\s*(?:\([^)]*\)\s*)?$/i.exec(s_(info));
+  if (!m) return '';
+  const parts = m[1].split(/\s+/);
+  return parts.length > 1 ? parts.slice(1).concat(parts[0]).join(' ') : parts[0];
+}
+
 /** „7.12.“ → nejbližší takové datum k dnešku (yyyy-MM-dd). */
 function dateNear_(text, today) {
   const m = /(\d{1,2})\.\s*(\d{1,2})\.(?:\s*(\d{4}))?/.exec(s_(text));
@@ -699,7 +710,7 @@ function parseWeek_(data, today) {
         items.push({
           date, key, abbrev: s_(a.SubjectAbbrev), start, end,
           room: isPraxe ? '' : s_(a.Room),
-          teacher: isPraxe ? '' : stripTitles_(a.TeacherFullname),
+          teacher: isPraxe ? '' : substituteOf_(info) || stripTitles_(a.TeacherFullname),
           changed: !isPraxe && a.HasChanged === true,
           info: isPraxe ? '' : info,
           from: isPraxe ? null : fromOf_(info, today),

@@ -1,6 +1,6 @@
 # Bakaláři → kalendář „Škola“ (Google Apps Script)
 
-Skript běží v tvém Google účtu každých 30 minut (i když máš vypnutý telefon i PC). Stáhne veřejný
+Skript běží v tvém Google účtu každých 10 minut (i když máš vypnutý telefon i PC). Stáhne veřejný
 rozvrh 2.D (skupina 1) na tento a příští týden a upraví hodiny v Google kalendáři **Škola**, který
 zobrazuje Notion Calendar:
 
@@ -35,7 +35,7 @@ Celý skript je jeden soubor [`Code.gs`](Code.gs).
    *Rozšířené* → *Přejít na projekt*, je to tvůj vlastní skript) → **Povolit**.
    Dole v **Protokolu provádění** uvidíš, co by se v kalendáři změnilo – nic se zatím nezapíše.
 5. Když to sedí, vyber funkci **`nastavit`** → **Spustit**. Tím se provede první synchronizace
-   a nastaví spouštěč každých 30 minut (vlevo **Spouštěče** ho uvidíš).
+   a nastaví spouštěč každých 10 minut (vlevo **Spouštěče** ho uvidíš).
 
 Oprávnění: kalendář (upravovat hodiny ve Škole), externí požadavky (stáhnout veřejný rozvrh
 z `bakalari.spssol.cz`) a spouštěče. Žádné heslo do Bakalářů skript nezná.

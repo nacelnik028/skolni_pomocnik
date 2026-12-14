@@ -223,6 +223,24 @@ test('suplování, hodina navíc a zkrácená dvouhodinovka', () => {
   assert.strictEqual(at(cal, '2026-12-16', '14:00').length, 0);
 });
 
+test('suplování ve stejném předmětu: suplující jen v ChangeInfo', () => {
+  const { cal, pages, script } = setup();
+  pages.Next = withData(RAW.Next, d => {
+    dayOf(d, '14.12.').Hours.forEach(h => h.Atoms.forEach(a => {
+      if (a.SubjectAbbrev === 'OSY') Object.assign(a, { HasChanged: true, ChangeInfo: 'Suplování: Geprt Martin (Gp)' });
+    }));
+  });
+  script.sync();
+  const osy = at(cal, '2026-12-14', '13:15')[0];
+  assert.strictEqual(osy.summary, 'OSY · supl.');
+  assert.match(osy.description, /Učí: Martin Geprt/);
+  assert.strictEqual(osy.colorId, '11');
+  assert.strictEqual(script.sync().ops.length, 0);
+  pages.Next = RAW.Next;
+  script.sync();
+  assert.strictEqual(at(cal, '2026-12-14', '13:15')[0].summary, 'OSY');
+});
+
 test('volný den: hodiny zmizí, souhrn ne (Volno je v Notionu)', () => {
   const { cal, pages, script } = setup();
   pages.Next = withData(RAW.Next, d => {
