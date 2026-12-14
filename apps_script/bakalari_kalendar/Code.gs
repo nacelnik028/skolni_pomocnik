@@ -35,10 +35,13 @@
  *      zapne Calendar API; skript ho volá přímo přes CalApi).
  *   3. Nahoře vyber funkci „zkusitNanecisto“ → Spustit → povol přístup
  *      (kalendář, stahování rozvrhu, spouštěče). V protokolu uvidíš, co by se změnilo.
- *   4. Vyber funkci „nastavit“ → Spustit. Hotovo, dál to běží samo každých 10 minut.
+ *   4. Nahoře nech vybranou funkci „spustit“ → Spustit. Hotovo, dál to běží samo
+ *      každých 10 minut.
  *
  * Funkce k ručnímu spuštění:
- *   nastavit()           – první spuštění: povolení + spouštěč každých 10 min
+ *   spustit()            – VŠECHNO NAJEDNOU (stačí jen tohle tlačítko): zkontroluje
+ *                          a nastaví spouštěč každých 10 min a hned synchronizuje
+ *   nastavit()           – totéž co spustit() (starší název)
  *   synchronizovat()     – jedna synchronizace hned teď
  *   zkusitNanecisto()    – jen vypíše, co by se změnilo (nic nezapíše)
  *   vratitVse()          – vrátí kalendář do původního stavu a vypne spouštěč
@@ -80,13 +83,19 @@ const DAY_NAMES = ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'];
 // ===========================================================================
 // Veřejné funkce
 
-function nastavit() {
+/** Jedno tlačítko na všechno: spouštěč každých 10 minut + synchronizace hned teď. */
+function spustit() {
   ScriptApp.getProjectTriggers()
     .filter(t => t.getHandlerFunction() === 'synchronizovat')
     .forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('synchronizovat').timeBased().everyMinutes(10).create();
-  Logger.log('Spouštěč nastaven: synchronizace každých 10 minut.');
+  Logger.log('1/2 Spouštěč nastaven: synchronizace každých 10 minut.');
+  Logger.log('2/2 Synchronizace…');
   synchronizovat();
+}
+
+function nastavit() {
+  spustit();
 }
 
 function synchronizovat() {
@@ -279,7 +288,7 @@ function sync_(opts) {
   };
   dates.forEach(d => {
     const day = days[d];
-    const sp = span[d];
+    const sp = span[d] || permanentSpan_(permanent, d);
     if (day.dayOff) {
       if (!sp) return; // ten den bych výuku stejně neměl
       const name = capitalize_(day.dayOffName || 'Volno');
@@ -642,6 +651,26 @@ function isMine_(a) {
   if (CONFIG.praxe.indexOf(subjKey_(a.SubjectAbbrev)) >= 0) return true;
   const g = groupsOf_(a);
   return !g.length || g.some(x => CONFIG.groups.indexOf(x) >= 0);
+}
+
+/**
+ * Doba výuky podle stálého rozvrhu (moje skupiny) v den týdne data d: [začátek, konec] v ms,
+ * nebo null. Pro dny, kdy v kalendáři hodiny nejsou (třeba vynechané prázdniny).
+ */
+function permanentSpan_(data, d) {
+  const dow = DAY_NAMES[new Date(d + 'T12:00:00Z').getUTCDay()];
+  let s = null, e = null;
+  (data.Days || []).forEach(day => {
+    if (s_(day.DayAbbrev).toLowerCase() !== dow) return;
+    (day.Hours || []).forEach(h => (h.Atoms || []).forEach(a => {
+      if (!isMine_(a)) return;
+      const as = minutes_(a.Begin || h.Begin), ae = minutes_(a.End || h.End);
+      if (as == null || ae == null) return;
+      s = s == null ? as : Math.min(s, as);
+      e = e == null ? ae : Math.max(e, ae);
+    }));
+  });
+  return s == null ? null : [Date.parse(localIso_(d, s)), Date.parse(localIso_(d, e))];
 }
 
 function subjectsIn_(data) {

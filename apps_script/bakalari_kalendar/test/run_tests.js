@@ -322,6 +322,25 @@ const EXKURZE = {
   Begin: '07:05:00', End: '16:35:00', StudentAbsenceKind: '', IsSupervision: false,
 };
 
+test('volný den bez hodin v kalendáři: doba výuky ze stálého rozvrhu', () => {
+  const { cal, pages, script } = setup();
+  for (const [id, e] of [...cal.events]) {
+    if (e.start.dateTime && e.start.dateTime.startsWith('2026-12-17')) cal.events.delete(id);
+  }
+  pages.Next = withData(RAW.Next, d => {
+    const thu = dayOf(d, '17.12.');
+    thu.DayOff = true;
+    thu.DayOffName = 'vánoční prázdniny';
+    thu.Hours = [];
+  });
+  script.sync();
+  const off = at(cal, '2026-12-17', '08:00');
+  assert.strictEqual(off.length, 1);
+  assert.strictEqual(off[0].summary, 'Vánoční prázdniny');
+  assert.ok(off[0].end.dateTime.startsWith('2026-12-17T11:30'));
+  assert.strictEqual(script.sync().ops.length, 0);
+});
+
 test('exkurze: místo hodin akce, žádné „Odpadá“', () => {
   const { cal, pages, script } = setup();
   pages.Next = withData(RAW.Next, d => {

@@ -34,8 +34,9 @@ Celý skript je jeden soubor [`Code.gs`](Code.gs).
    **Zkontrolovat oprávnění** → vyber účet → (pokud ukáže „Google tuto aplikaci neověřil“:
    *Rozšířené* → *Přejít na projekt*, je to tvůj vlastní skript) → **Povolit**.
    Dole v **Protokolu provádění** uvidíš, co by se v kalendáři změnilo – nic se zatím nezapíše.
-5. Když to sedí, vyber funkci **`nastavit`** → **Spustit**. Tím se provede první synchronizace
-   a nastaví spouštěč každých 10 minut (vlevo **Spouštěče** ho uvidíš).
+5. Když to sedí, vyber funkci **`spustit`** → **Spustit**. Tohle jedno tlačítko udělá všechno:
+   nastaví spouštěč každých 10 minut (vlevo **Spouštěče** ho uvidíš) a hned synchronizuje.
+   Po každé nové verzi skriptu stačí vložit soubor, uložit a znovu **`spustit`**.
 
 Oprávnění: kalendář (upravovat hodiny ve Škole), externí požadavky (stáhnout veřejný rozvrh
 z `bakalari.spssol.cz`) a spouštěče. Žádné heslo do Bakalářů skript nezná.
