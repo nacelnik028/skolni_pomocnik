@@ -12,8 +12,8 @@ zobrazuje Notion Calendar:
 | suplování | přepíše se předmět/učitel („MAT · supl.“, v popisu „Původně: HW“) |
 | hodina navíc | nová událost („ANJ · navíc“) |
 | půlka dvouhodinovky odpadá | událost se zkrátí („TVZ · zkráceno“), ve zbytku „TVZ – odpadá“ |
-| akce (exkurze, výlet …) | událost **„Exkurze“** místo hodin, hodiny v tu dobu zmizí (bez „odpadá“) |
-| volný den | hodiny zmizí (záznam „Volno – …“ dělá aplikace v Notionu) |
+| akce (exkurze, výlet …) | událost **„Exkurze“** místo hodin, oříznutá na dobu výuky (první až poslední hodina), hodiny v tu dobu zmizí (bez „odpadá“) |
+| volný den | hodiny zmizí a místo nich je událost s názvem volna (**„Vánoční prázdniny“**) od první do poslední hodiny |
 | praxe | jedna událost „Praxe“ – dílna, učitel ani místnost nic nemění; zmizí jen když nemá praxi **ani jedna** dílna |
 
 Když místo zrušené hodiny přijde jiná hodina nebo akce, „odpadá“ se tam nepíše.

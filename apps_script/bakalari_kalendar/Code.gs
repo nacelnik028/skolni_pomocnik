@@ -15,8 +15,11 @@
  *   • změna učebny     → přepíše se místo („NEJ · učebna U46“),
  *   • suplování        → přepíše se předmět / učitel („MAT · supl.“),
  *   • hodina navíc     → přidá se jednorázová událost („ANJ · navíc“),
- *   • akce (exkurze …) → událost „Exkurze“ místo hodin (hodiny v tu dobu
- *                        zmizí; když mám v tu dobu hodiny dál, akce je pro jinou skupinu),
+ *   • akce (exkurze …) → událost „Exkurze“ místo hodin, oříznutá na dobu výuky
+ *                        (hodiny v tu dobu zmizí; když mám v tu dobu hodiny dál,
+ *                        akce je pro jinou skupinu),
+ *   • volný den        → hodiny zmizí, místo nich událost „Vánoční prázdniny“
+ *                        (název volna z Bakalářů) od první do poslední hodiny,
  *   • praxe            → jedna událost „Praxe“ bez ohledu na dílnu, učitele
  *                        a místnost; zmizí jen když v tu dobu nemá praxi
  *                        ani jedna dílna (D1, D2 i D3).
@@ -260,17 +263,39 @@ function sync_(opts) {
     noteGap(b.origDate, b.orig.start, b.orig.end, b.orig.summary, null);
   });
 
-  // --- Akce (exkurze …) místo hodin -----------------------------------------
+  // --- Akce (exkurze …) a volné dny místo hodin -------------------------------
+  // Čas se ořízne na dobu, kdy bych měl podle kalendáře výuku (první až poslední hodina).
+  const span = {};
+  bases.forEach(b => {
+    const s = span[b.origDate];
+    span[b.origDate] = s ? [Math.min(s[0], b.orig.start), Math.max(s[1], b.orig.end)]
+      : [b.orig.start, b.orig.end];
+  });
   const wantAkce = {};
-  dates.forEach(d => days[d].akce.forEach(a => {
-    const key = a.date + '|' + hhmm_(a.start) + '|' + a.name;
-    wantAkce[key] = {
-      bkKey: key, start: a.start, end: a.end, summary: a.name, location: '',
-      description: 'Akce podle Bakalářů: ' + a.name + ' (' + hhmm_(a.start) + '–' + hhmm_(a.end) + ').',
-      colorId: CONFIG.akceColor,
-    };
-    covered.push([a.start, a.end]);
-  }));
+  const addAkce = (date, start, end, name, description) => {
+    const key = date + '|' + hhmm_(start) + '|' + name;
+    wantAkce[key] = { bkKey: key, start, end, summary: name, location: '', description, colorId: CONFIG.akceColor };
+    covered.push([start, end]);
+  };
+  dates.forEach(d => {
+    const day = days[d];
+    const sp = span[d];
+    if (day.dayOff) {
+      if (!sp) return; // ten den bych výuku stejně neměl
+      const name = capitalize_(day.dayOffName || 'Volno');
+      addAkce(d, sp[0], sp[1], name, 'Podle Bakalářů: ' + name + ' – výuka není.');
+      return;
+    }
+    day.akce.forEach(a => {
+      let start = a.start, end = a.end;
+      if (sp && start < sp[1] && sp[0] < end) {
+        start = Math.max(start, sp[0]);
+        end = Math.min(end, sp[1]);
+      }
+      addAkce(d, start, end, a.name,
+        'Akce podle Bakalářů: ' + a.name + ' (' + hhmm_(a.start) + '–' + hhmm_(a.end) + ').');
+    });
+  });
   syncManaged_(calId, 'akce', wantAkce, winMin, winMax, dry, ops);
 
   // --- Hodiny navíc --------------------------------------------------------
@@ -647,6 +672,10 @@ function substituteOf_(info) {
   return parts.length > 1 ? parts.slice(1).concat(parts[0]).join(' ') : parts[0];
 }
 
+function capitalize_(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** „7.12.“ → nejbližší takové datum k dnešku (yyyy-MM-dd). */
 function dateNear_(text, today) {
   const m = /(\d{1,2})\.\s*(\d{1,2})\.(?:\s*(\d{4}))?/.exec(s_(text));
@@ -752,7 +781,7 @@ function parseWeek_(data, today) {
       const name = info || s_(ab.Caption) || 'Akce';
       const start = Date.parse(localIso_(date, s)), end = Date.parse(localIso_(date, e));
       if (blocks.some(b => b.start < end && start < b.end)) return;
-      akce.push({ date, start, end, name: name.charAt(0).toUpperCase() + name.slice(1) });
+      akce.push({ date, start, end, name: capitalize_(name) });
       removed.push({ start, end, info: name });
     });
     out.days.push({ date, dayOff, dayOffName: s_(day.DayOffName), blocks, removed, akce });

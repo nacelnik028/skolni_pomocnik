@@ -241,7 +241,7 @@ test('suplování ve stejném předmětu: suplující jen v ChangeInfo', () => {
   assert.strictEqual(at(cal, '2026-12-14', '13:15')[0].summary, 'OSY');
 });
 
-test('volný den: hodiny zmizí, souhrn ne (Volno je v Notionu)', () => {
+test('volný den: místo hodin událost s názvem volna přes dobu výuky', () => {
   const { cal, pages, script } = setup();
   pages.Next = withData(RAW.Next, d => {
     const thu = dayOf(d, '17.12.');
@@ -250,10 +250,19 @@ test('volný den: hodiny zmizí, souhrn ne (Volno je v Notionu)', () => {
     thu.Hours = [];
   });
   script.sync();
-  ['08:00', '08:50', '09:45', '10:45'].forEach(t => assert.strictEqual(at(cal, '2026-12-17', t).length, 0));
-  ['08:00', '08:50', '09:45', '10:45'].forEach(t => assert.strictEqual(at(cal, '2026-12-17', t).length, 0,
-    'na volný den žádné „odpadá“ (Volno je v Notionu)'));
+  ['08:50', '09:45', '10:45'].forEach(t => assert.strictEqual(at(cal, '2026-12-17', t).length, 0,
+    'žádné hodiny ani „odpadá“'));
+  const off = at(cal, '2026-12-17', '08:00');
+  assert.strictEqual(off.length, 1);
+  assert.strictEqual(off[0].summary, 'Ředitelské volno');
+  assert.ok(off[0].end.dateTime.startsWith('2026-12-17T11:30'));
+  assert.strictEqual(off[0].extendedProperties.private.bk, 'akce');
   assert.strictEqual(at(cal, '2026-12-18', '09:45')[0].summary, 'MAT');
+  assert.strictEqual(script.sync().ops.length, 0);
+  pages.Next = RAW.Next;
+  script.sync();
+  assert.strictEqual(at(cal, '2026-12-17', '08:00')[0].summary, 'ČJL', 'volno zrušeno → hodiny zpět');
+  assert.strictEqual(at(cal, '2026-12-17', '08:00').length, 1);
 });
 
 test('jednorázová hodina (ZDB): zrušit a znovu obnovit', () => {
@@ -322,11 +331,12 @@ test('exkurze: místo hodin akce, žádné „Odpadá“', () => {
   });
   const res = script.sync();
   console.log(res.log.join('\n'));
-  ['08:00', '08:50', '09:45', '10:45'].forEach(t => assert.strictEqual(at(cal, '2026-12-17', t).length, 0));
-  const ex = at(cal, '2026-12-17', '07:05');
+  ['08:50', '09:45', '10:45'].forEach(t => assert.strictEqual(at(cal, '2026-12-17', t).length, 0));
+  assert.strictEqual(at(cal, '2026-12-17', '07:05').length, 0, 'akce se ořízne na dobu výuky');
+  const ex = at(cal, '2026-12-17', '08:00');
   assert.strictEqual(ex.length, 1);
   assert.strictEqual(ex[0].summary, 'Exkurze');
-  assert.ok(ex[0].end.dateTime.startsWith('2026-12-17T16:35'));
+  assert.ok(ex[0].end.dateTime.startsWith('2026-12-17T11:30'), 'do konce poslední hodiny');
   assert.strictEqual(ex[0].colorId, '11');
   assert.strictEqual(ex[0].extendedProperties.private.bk, 'akce');
   assert.strictEqual([...cal.events.values()].filter(e => e.status !== 'cancelled' &&
