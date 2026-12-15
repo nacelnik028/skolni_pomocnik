@@ -142,9 +142,6 @@ Map<String, dynamic> buildCreatePageBody(
         };
   final lines = e.customBody ?? <String>[
     if (e.description.trim().isNotEmpty) 'Téma: ${e.description.trim()}',
-    if (e.teacherName != null && e.teacherName!.trim().isNotEmpty)
-      'Učitel: ${e.teacherName!.trim()}',
-    if (e.originalText.trim().isNotEmpty) 'Zadáno: „${e.originalText.trim()}“',
   ];
   return {
     'parent': usesDataSource(version)

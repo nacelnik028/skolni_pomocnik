@@ -58,10 +58,7 @@ void main() {
       expect(props['Hotovo'], {'checkbox': false});
       final text = (((body['children'] as List).single as Map)['paragraph']
           as Map)['rich_text'][0]['text']['content'] as String;
-      expect(
-          text,
-          'Téma: DHCP\nUčitel: Vladimír Roller\n'
-          'Zadáno: „další hodinu PSI píšu test a je to z DHCP“');
+      expect(text, 'Téma: DHCP');
       // Musí jít serializovat.
       expect(() => jsonEncode(body), returnsNormally);
     });
