@@ -9,7 +9,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app/app_state.dart';
 import '../app/parse_service.dart';
 import '../core/draft.dart';
-import '../core/llm_output.dart';
 import '../notion/notion_client.dart';
 import '../notion/offline_queue.dart';
 import 'day_hero.dart';
@@ -98,18 +97,16 @@ class _HomePageState extends State<HomePage> {
     });
     try {
       final now = app.now();
-      final r = await app.parser.parse(text, now,
+      final r = await app.parser.parse(text,
           useModel: app.settings.useModel, modelId: app.settings.modelId);
-      final drafts = r.items.map((it) {
-        final check = r.fromModel ? checkSubject(it, text, app.dict) : null;
-        return app.drafts.build(it, text, now, check: check);
-      }).toList();
+      final drafts = [
+        for (var i = 0; i < r.items.length; i++)
+          app.drafts.build(r.items[i], text, now,
+              check: SubjectCheck(guessed: r.guessed.contains(i))),
+      ];
       setState(() {
         _drafts = drafts;
         _result = r;
-        _info = r.fromModel
-            ? 'Rozebráno modelem ${r.modelLabel ?? ''} (${(r.elapsed.inMilliseconds / 1000).toStringAsFixed(1)} s)'
-            : 'Rozebráno pravidly, ne modelem';
       });
     } catch (e) {
       setState(() => _info = 'Chyba: $e');
@@ -128,6 +125,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     setState(() => _saving.add(index));
+    void learn() {
+      final code = d.subjectToLearn;
+      if (code != null) app.learnSubject(d.item.description, code);
+    }
+
     final entry = app.drafts.toEntry(d, app.settings.subjectPages);
     try {
       final dups = await client.findDuplicates(entry);
@@ -147,6 +149,7 @@ class _HomePageState extends State<HomePage> {
         if (go != true) return;
       }
       final page = await client.createPage(entry);
+      learn();
       _remove(d);
       messenger.showSnackBar(SnackBar(
         content: Text('Uloženo: ${d.previewLine}'),
@@ -161,6 +164,7 @@ class _HomePageState extends State<HomePage> {
       unawaited(app.refreshUpcoming());
     } on NotionOfflineException {
       await OfflineQueue().add(entry);
+      learn();
       _remove(d);
       await app.updateQueueCount();
       messenger.showSnackBar(const SnackBar(
@@ -324,7 +328,9 @@ class _HomePageState extends State<HomePage> {
                   ? _exampleChips(context)
                   : const SizedBox.shrink(key: ValueKey('none')),
         ),
-        if (!_busy && _result != null && _drafts.isNotEmpty)
+        if (!_busy &&
+            _drafts.isNotEmpty &&
+            (_result?.modelHelped == true || _result?.reason != null))
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: ParseSourceBanner(result: _result!),
@@ -481,7 +487,7 @@ class _ParsingCard extends StatelessWidget {
                       ModelPhase.loading =>
                         'Čekám, až se načte model ${st.modelLabel ?? ''} (po startu i minutu).',
                       ModelPhase.working =>
-                        'Přemýšlí lokální model ${st.modelLabel ?? ''}, obvykle do půl minuty.',
+                        'Předmět není jasný, ptám se modelu ${st.modelLabel ?? ''}.',
                       _ => 'Jen okamžik.',
                     },
                     style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),

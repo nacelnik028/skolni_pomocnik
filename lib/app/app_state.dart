@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../bakalari/schedule_sync.dart' as connect;
+import '../core/learned.dart';
 import '../core/actual_timetable.dart';
 import '../core/day_view.dart';
 import '../core/draft.dart';
@@ -176,6 +177,23 @@ class AppState extends ChangeNotifier {
       SubjectDictionary.fromJsonString(subjectsJson);
       settings.subjectsJson = subjectsJson;
     }
+    _loadData();
+    parser.update(dict, schedule);
+    notifyListeners();
+  }
+
+  /// Uživatel potvrdil předmět, který věta neříkala: příště se pozná sám.
+  void learnSubject(String topic, String code) {
+    final next = learnTopics(settings.learnedTopics, topic, code, dict);
+    if (mapEquals(next, settings.learnedTopics)) return;
+    settings.learnedTopics = next;
+    _loadData();
+    parser.update(dict, schedule);
+    notifyListeners();
+  }
+
+  void forgetLearned() {
+    settings.learnedTopics = {};
     _loadData();
     parser.update(dict, schedule);
     notifyListeners();

@@ -30,12 +30,12 @@ import 'theme.dart';
     ModelPhase.missing => (
         icon: Icons.download_rounded,
         color: cs.error,
-        text: 'Model není stažený – jedou jen pravidla'
+        text: 'Model není stažený'
       ),
     ModelPhase.off => (
         icon: Icons.block_rounded,
         color: cs.onSurfaceVariant,
-        text: 'Model je vypnutý – jedou jen pravidla'
+        text: 'Model je vypnutý'
       ),
     ModelPhase.failed => (
         icon: Icons.error_outline_rounded,
@@ -115,7 +115,7 @@ class ModelStatusTile extends StatelessWidget {
   }
 }
 
-/// Kdo zprávu rozebral – ukazuje se nad návrhy.
+/// Že předmět doplnil model, nebo proč se ho zeptat nešlo.
 class ParseSourceBanner extends StatelessWidget {
   final ParseResult result;
   const ParseSourceBanner({super.key, required this.result});
@@ -123,19 +123,19 @@ class ParseSourceBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.plan;
-    final secs = (result.elapsed.inMilliseconds / 1000).toStringAsFixed(1);
-    if (result.fromModel) {
+    if (result.modelHelped) {
       return NoticeBar(
         icon: Icons.auto_awesome_rounded,
         color: p.ukol,
-        title: 'Rozebral lokální model ${result.modelLabel ?? ''} ($secs s)',
+        title: 'Předmět poznal podle tématu model ${result.modelLabel ?? ''}',
+        body: 'Když nesedí, oprav ho. Příště si to aplikace pamatuje.',
       );
     }
     return NoticeBar(
-      icon: Icons.rule_rounded,
+      icon: Icons.help_outline_rounded,
       color: p.odevzdat,
-      title: 'Rozebrala pravidla, ne model',
-      body: result.reason == null ? null : 'Proč: ${result.reason}.',
+      title: 'Předmět z věty není jasný',
+      body: result.reason == null ? null : 'Model nepomohl: ${result.reason}.',
     );
   }
 }

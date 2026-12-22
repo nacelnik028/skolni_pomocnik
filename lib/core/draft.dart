@@ -2,13 +2,22 @@
 library;
 
 import '../notion/notion_client.dart';
-import 'llm_output.dart';
 import 'models.dart';
 import 'prague_time.dart';
 import 'resolver.dart';
 import 'schedule.dart';
 import 'subjects.dart';
 import 'titles.dart';
+
+/// Jak jistý je předmět položky.
+class SubjectCheck {
+  /// Předmět jen odhadl model podle tématu, ve větě není.
+  final bool guessed;
+
+  /// Předmět vybral uživatel.
+  final bool picked;
+  const SubjectCheck({this.guessed = false, this.picked = false});
+}
 
 class Draft {
   final ParsedItem item;
@@ -48,11 +57,16 @@ class Draft {
 
   List<String> get warnings => [
         ...resolution.warnings,
-        if (check.uncertain && item.subject != null)
-          'Předmět ${item.subject} je nejistý – ve větě ho nic nepotvrzuje.',
+        if (check.guessed && item.subject != null)
+          'Předmět ${item.subject} odhadl model podle tématu – zkontroluj ho.',
         if (item.unclear.contains('ucitel'))
           'Předmět a učitel se neshodují – zkontroluj.',
       ];
+
+  /// Předmět potvrzený uživatelem, který z věty nebyl jasný – aplikace si
+  /// podle něj zapamatuje téma. Null = není se co učit.
+  String? get subjectToLearn =>
+      check.guessed || check.picked ? item.subject : null;
 
   String get previewLine {
     final s = selected;
@@ -107,7 +121,7 @@ class DraftBuilder {
       title: titleEdited && title != null ? title : autoTitle,
       titleEdited: titleEdited,
       originalText: originalText,
-      check: check ?? checkSubject(it, originalText, dict),
+      check: check ?? const SubjectCheck(),
     );
   }
 
@@ -120,7 +134,7 @@ class DraftBuilder {
       unclear: d.item.unclear.where((u) => u != 'predmet').toList(),
     );
     final nd = build(item, d.originalText, now,
-        check: const SubjectCheck(),
+        check: SubjectCheck(picked: code != null),
         titleEdited: d.titleEdited,
         title: d.title);
     return code == null ? nd.copyWith(noSubjectConfirmed: true) : nd;

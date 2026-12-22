@@ -31,28 +31,40 @@ class ModelInfo {
   String get sizeLabel => '${(sizeBytes / (1024 * 1024)).round()} MB';
 }
 
-/// Hashe jsou z LFS ukazatelů na Hugging Face (ověřeno 10. 12. 2026).
+/// Hashe jsou z LFS ukazatelů na Hugging Face (ověřeno 22. 12. 2026).
+/// Výběr podle měření na větách z `test/rozpoznavani_vety.dart`: předmět podle
+/// významu pozná 4B v 73 ze 74 vět, 2B v 62, dřívější Qwen2.5-1.5B asi ve třetině.
 const availableModels = [
   ModelInfo(
-    id: 'qwen2.5-1.5b',
-    label: 'Qwen2.5-1.5B-Instruct Q4_K_M (doporučený)',
-    repo: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF',
-    file: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
-    sha256: '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e',
-    sizeBytes: 1117320736,
+    id: 'qwen3.5-4b',
+    label: 'Qwen3.5-4B Q4_K_M (nejpřesnější, hlavně pro PC)',
+    repo: 'unsloth/Qwen3.5-4B-GGUF',
+    file: 'Qwen3.5-4B-Q4_K_M.gguf',
+    sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
+    sizeBytes: 2740937888,
   ),
   ModelInfo(
-    id: 'qwen2.5-0.5b',
-    label: 'Qwen2.5-0.5B-Instruct Q4_K_M (menší, rychlejší)',
-    repo: 'Qwen/Qwen2.5-0.5B-Instruct-GGUF',
-    file: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
-    sha256: '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db',
-    sizeBytes: 491400032,
+    id: 'qwen3.5-2b',
+    label: 'Qwen3.5-2B Q4_K_M (menší, pro mobil)',
+    repo: 'unsloth/Qwen3.5-2B-GGUF',
+    file: 'Qwen3.5-2B-Q4_K_M.gguf',
+    sha256: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
+    sizeBytes: 1280835840,
   ),
 ];
 
-ModelInfo modelById(String? id) =>
-    availableModels.firstWhere((m) => m.id == id, orElse: () => availableModels.first);
+/// Soubory modelů z dřívějších verzí, po stažení nového se uklidí.
+const _retiredFiles = [
+  'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+  'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+];
+
+/// Doporučený model pro tohle zařízení.
+String get defaultModelId => Platform.isAndroid ? 'qwen3.5-2b' : 'qwen3.5-4b';
+
+/// Neznámé ID (model z dřívější verze) = doporučený.
+ModelInfo modelById(String? id) => availableModels.firstWhere((m) => m.id == id,
+    orElse: () => availableModels.firstWhere((m) => m.id == defaultModelId));
 
 class DownloadProgress {
   final int received;
@@ -143,17 +155,24 @@ class ModelManager {
         await f.length() == m.sizeBytes;
   }
 
-  Future<void> delete(ModelInfo m) async {
-    final f = await fileFor(m);
-    for (final p in [
-      f.path,
-      '${f.path}.ok',
-      '${f.path}.part',
-      '${f.path}.kv',
-      '${f.path}.kv.tmp',
-    ]) {
-      final x = File(p);
+  Future<void> delete(ModelInfo m) async => _deleteAll((await fileFor(m)).path);
+
+  static Future<void> _deleteAll(String path) async {
+    for (final suffix in ['', '.ok', '.part', '.kv', '.kv.tmp']) {
+      final x = File('$path$suffix');
       if (await x.exists()) await x.delete();
+    }
+  }
+
+  /// Smaže modely, které aplikace dřív stáhla a už je nepoužívá (1–2 GB).
+  Future<void> deleteRetired() async {
+    final dir = (await _dir()).path;
+    for (final f in _retiredFiles) {
+      try {
+        await _deleteAll('$dir${Platform.pathSeparator}$f');
+      } catch (_) {
+        // Úklid – když soubor nejde smazat, nevadí.
+      }
     }
   }
 
@@ -203,6 +222,7 @@ class ModelManager {
     if (await target.exists()) await target.delete();
     await part.rename(target.path);
     await File('${target.path}.ok').writeAsString(m.sha256);
+    await deleteRetired();
     yield DownloadProgress(m.sizeBytes, m.sizeBytes);
   }
 }

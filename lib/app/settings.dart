@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../llm/model_manager.dart';
 import '../notion/notion_config.dart';
 
 /// Nastavení aplikace. Notion token jde jen do zabezpečeného úložiště
@@ -221,8 +222,23 @@ class AppSettings {
       prefs.getString('notion_version') ?? NotionIds.defaultVersion;
   set notionVersion(String v) => prefs.setString('notion_version', v);
 
-  String get modelId => prefs.getString('model_id') ?? 'qwen2.5-1.5b';
+  /// Vybraný model; volba z dřívější verze se převede na doporučený.
+  String get modelId => modelById(prefs.getString('model_id')).id;
   set modelId(String v) => prefs.setString('model_id', v);
+
+  /// Slova, která se aplikace naučila z oprav předmětu (slovo → kód).
+  Map<String, String> get learnedTopics {
+    try {
+      return Map<String, String>.from(
+          jsonDecode(prefs.getString('learned_topics') ?? '{}') as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  set learnedTopics(Map<String, String> v) => v.isEmpty
+      ? prefs.remove('learned_topics')
+      : prefs.setString('learned_topics', jsonEncode(v));
 
   bool get useModel => prefs.getBool('use_model') ?? true;
   set useModel(bool v) => prefs.setBool('use_model', v);

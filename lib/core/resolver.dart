@@ -334,7 +334,7 @@ class Resolver {
       case WhenKind.datum:
         final d = _resolveDate(w, today);
         if (d == null) {
-          return _ask(code, now, 'Neplatné datum ${w.day}. ${w.month}.');
+          return _ask(code, now, 'Neplatné datum ${w.day}. ${w.month ?? ''}');
         }
         return _onDay(code, d, now, preferNotStarted: d == today);
 
@@ -510,7 +510,7 @@ class Resolver {
         if (d == null) {
           return Resolution(
             status: ResolveStatus.needsInput,
-            warnings: ['Neplatné datum ${w.day}. ${w.month}.'],
+            warnings: ['Neplatné datum ${w.day}. ${w.month ?? ''}'],
           );
         }
         return allDay(d);
@@ -561,7 +561,16 @@ class Resolver {
   /// Konkrétní datum; chybí-li rok, nejbližší budoucí výskyt (dnešek se počítá).
   static DateTime? _resolveDate(WhenSpec w, DateTime today) {
     final day = w.day, month = w.month;
-    if (day == null || month == null) return null;
+    if (day == null) return null;
+    if (month == null) {
+      // „na 20.“ = nejbližší dvacátého.
+      if (day < 1 || day > 31) return null;
+      for (var k = 0; k < 12; k++) {
+        final d = DateTime.utc(today.year, today.month + k, day);
+        if (d.day == day && !d.isBefore(today)) return d;
+      }
+      return null;
+    }
     DateTime? make(int y) {
       if (month < 1 || month > 12 || day < 1 || day > 31) return null;
       final d = DateTime.utc(y, month, day);

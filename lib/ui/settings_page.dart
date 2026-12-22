@@ -521,8 +521,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 group([
                   SwitchListTile(
                     secondary: const TileIcon(Icons.auto_awesome_outlined),
-                    title: const Text('Rozebírat větu modelem'),
-                    subtitle: const Text('Vypnuto = jen záložní parser na pravidlech.'),
+                    title: const Text('Poznat předmět podle tématu'),
+                    subtitle: const Text('Když předmět ve větě chybí, doplní ho model v zařízení. '
+                        'Zbytek rozeznají pravidla hned.'),
                     value: s.useModel,
                     onChanged: (v) {
                       setState(() => s.useModel = v);
@@ -533,6 +534,25 @@ class _SettingsPageState extends State<SettingsPage> {
                     },
                   ),
                   ModelStatusTile(parser: app.parser),
+                  if (s.learnedTopics.isNotEmpty)
+                    ListTile(
+                      leading: const TileIcon(Icons.school_outlined),
+                      title: Text('Naučená slova: ${s.learnedTopics.length}'),
+                      subtitle: Text(
+                          s.learnedTopics.entries
+                              .toList()
+                              .reversed
+                              .take(6)
+                              .map((e) => '${e.key} → ${e.value}')
+                              .join(', '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                      trailing: IconButton(
+                        tooltip: 'Zapomenout naučená slova',
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: () => setState(app.forgetLearned),
+                      ),
+                    ),
                   const Divider(),
                   for (final m in availableModels)
                     RadioListTile<String>(

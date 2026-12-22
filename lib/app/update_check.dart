@@ -13,7 +13,7 @@ import 'package:http/http.dart' as http;
 import 'settings.dart';
 
 /// Verze aplikace (test hlídá shodu s pubspec.yaml).
-const appVersion = '1.2.0';
+const appVersion = '1.3.0';
 
 const _repo = 'nacelnik028/skolni_pomocnik';
 const releasesPage = 'https://github.com/$_repo/releases/latest';

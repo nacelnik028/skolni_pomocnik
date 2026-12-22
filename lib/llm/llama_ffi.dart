@@ -17,6 +17,8 @@ typedef _VoidDart = void Function();
 typedef _ErrC = Pointer<Utf8> Function();
 typedef _SaveC = Int32 Function(Pointer<Utf8>, Int32);
 typedef _SaveDart = int Function(Pointer<Utf8>, int);
+typedef _PrefixC = Int32 Function(Pointer<Utf8>);
+typedef _PrefixDart = int Function(Pointer<Utf8>);
 typedef _LoadStateC = Int32 Function(Pointer<Utf8>);
 typedef _LoadStateDart = int Function(Pointer<Utf8>);
 
@@ -28,6 +30,7 @@ class LlamaNative {
   final Pointer<Utf8> Function() _lastError;
   final _SaveDart _saveState;
   final _LoadStateDart _loadState;
+  final _PrefixDart _setPrefix;
 
   LlamaNative._(DynamicLibrary lib)
       : _load = lib.lookupFunction<_LoadC, _LoadDart>('pl_load'),
@@ -37,7 +40,8 @@ class LlamaNative {
         _lastError = lib.lookupFunction<_ErrC, _ErrC>('pl_last_error'),
         _saveState = lib.lookupFunction<_SaveC, _SaveDart>('pl_save_state'),
         _loadState =
-            lib.lookupFunction<_LoadStateC, _LoadStateDart>('pl_load_state');
+            lib.lookupFunction<_LoadStateC, _LoadStateDart>('pl_load_state'),
+        _setPrefix = lib.lookupFunction<_PrefixC, _PrefixDart>('pl_set_prefix');
 
   static DynamicLibrary _open() {
     if (Platform.isAndroid) return DynamicLibrary.open('libplanovac_llm.so');
@@ -51,7 +55,7 @@ class LlamaNative {
 
   String get lastError => _lastError().toDartString();
 
-  void load(String modelPath, {int nCtx = 6144, int threads = 4}) {
+  void load(String modelPath, {int nCtx = 3072, int threads = 4}) {
     final p = modelPath.toNativeUtf8();
     try {
       final rc = _load(p, nCtx, threads);
@@ -75,6 +79,16 @@ class LlamaNative {
     } finally {
       malloc.free(p);
       malloc.free(g);
+    }
+  }
+
+  /// Zpracuje neměnný začátek promptu, další dotazy na něj navážou.
+  void setPrefix(String prefix) {
+    final p = prefix.toNativeUtf8();
+    try {
+      if (_setPrefix(p) != 0) throw StateError(lastError);
+    } finally {
+      malloc.free(p);
     }
   }
 

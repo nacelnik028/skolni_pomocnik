@@ -1,12 +1,7 @@
-/// Struktury, které vrací model (část B zadání) a které používá resolver.
+/// Struktury, které vrací rozbor věty a které používá resolver.
 library;
 
 enum ItemType { test, ukol, odevzdat, projekt, jine }
-
-ItemType itemTypeFromString(String? s) => ItemType.values.firstWhere(
-      (t) => t.name == s,
-      orElse: () => ItemType.jine,
-    );
 
 /// Mapování typu na Notion `Tags`.
 String notionTagFor(ItemType t) => switch (t) {
@@ -54,16 +49,9 @@ enum WhenKind {
 
   final String json;
   const WhenKind(this.json);
-
-  static WhenKind? fromJson(String? s) {
-    for (final k in values) {
-      if (k.json == s) return k;
-    }
-    return null;
-  }
 }
 
-/// Pole `kdy` z výstupu modelu: jen DRUH časového údaje, žádné datum.
+/// Čas z věty: jen DRUH časového údaje, žádné datum.
 class WhenSpec {
   final WhenKind kind;
   final int? count; // pocet (za_hodin, za_dny, za_tydny)
@@ -140,6 +128,9 @@ class ParsedItem {
   final String? teacher; // příjmení v 1. pádě, např. "Roller"
   final ItemType type;
   final String title;
+
+  /// Jak povinnosti říkat v názvu („Písemka“, „Referát“), null = podle typu.
+  final String? noun;
   final String description;
   final WhenSpec when;
   final List<String> unclear; // "predmet", "kdy", "typ"
@@ -149,6 +140,7 @@ class ParsedItem {
     this.teacher,
     required this.type,
     required this.title,
+    this.noun,
     required this.description,
     required this.when,
     this.unclear = const [],
@@ -161,6 +153,8 @@ class ParsedItem {
     bool clearTeacher = false,
     ItemType? type,
     String? title,
+    String? noun,
+    bool clearNoun = false,
     String? description,
     WhenSpec? when,
     List<String>? unclear,
@@ -170,6 +164,7 @@ class ParsedItem {
         teacher: clearTeacher ? null : (teacher ?? this.teacher),
         type: type ?? this.type,
         title: title ?? this.title,
+        noun: clearNoun ? null : (noun ?? this.noun),
         description: description ?? this.description,
         when: when ?? this.when,
         unclear: unclear ?? this.unclear,

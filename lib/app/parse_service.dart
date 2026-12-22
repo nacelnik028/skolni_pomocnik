@@ -3,35 +3,31 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/fallback_parser.dart';
-import '../core/llm_output.dart';
 import '../core/models.dart';
 import '../core/schedule.dart';
 import '../core/subjects.dart';
-import '../llm/grammar.dart';
+import '../core/titles.dart';
 import '../llm/llm_worker.dart';
 import '../llm/model_manager.dart';
-import '../llm/prompt.dart';
-
-/// Kdo větu rozebral.
-enum ParseSource { model, rules }
+import '../llm/subject_prompt.dart';
 
 class ParseResult {
   final List<ParsedItem> items;
-  final ParseSource source;
 
-  /// Proč se nepoužil model (null = použil se).
+  /// Položky, kterým předmět podle významu doplnil model.
+  final Set<int> guessed;
+
+  /// Proč se modelu nešlo zeptat, i když by pomohl (null = nebyl potřeba,
+  /// nebo odpověděl).
   final String? reason;
 
-  /// Název modelu, který větu rozebral.
+  /// Název modelu, který pomáhal.
   final String? modelLabel;
   final Duration elapsed;
   const ParseResult(this.items,
-      {required this.source,
-      this.reason,
-      this.modelLabel,
-      required this.elapsed});
+      {this.guessed = const {}, this.reason, this.modelLabel, required this.elapsed});
 
-  bool get fromModel => source == ParseSource.model;
+  bool get modelHelped => guessed.isNotEmpty;
 }
 
 /// Stav lokálního modelu, ukazuje se v aplikaci.
@@ -44,29 +40,31 @@ class ModelStatus {
   const ModelStatus(this.phase, {this.modelLabel, this.error});
 }
 
-/// Model → když selže (chybí, timeout, nevalidní JSON) → záložní parser.
+/// Větu rozeberou pravidla (hned). Jen když z ní není jasný předmět, doplní
+/// ho podle významu lokální model („test na sonety“ → čeština).
 class ParseService {
   final LlmWorker worker = LlmWorker();
-  final ModelManager models = ModelManager();
+  final ModelManager models;
   final ValueNotifier<ModelStatus> status =
       ValueNotifier(const ModelStatus(ModelPhase.missing));
   SubjectDictionary dict;
   Schedule schedule;
-  late String _system;
-  late String _grammar;
-  late FallbackParser _fallback;
+  late FallbackParser _rules;
   Future<void>? _warming;
 
-  ParseService(this.dict, this.schedule) {
+  /// Kdo odpovídá na otázku „který předmět?“ (v testech se nahrazuje).
+  @visibleForTesting
+  Future<String> Function(String prefix, String prompt, String grammar)? askOverride;
+
+  ParseService(this.dict, this.schedule, {ModelManager? models})
+      : models = models ?? ModelManager() {
     update(dict, schedule);
   }
 
   void update(SubjectDictionary d, Schedule s) {
     dict = d;
     schedule = s;
-    _system = buildSystemPrompt(d, s);
-    _grammar = buildGrammar(d, s);
-    _fallback = FallbackParser(d, teachers: s.teachers);
+    _rules = FallbackParser(d, teachers: s.teachers);
   }
 
   static String shortLabel(ModelInfo m) => m.label.split(' ').first;
@@ -95,61 +93,89 @@ class ParseService {
     }
   }
 
-  Future<ParseResult> parse(String text, DateTime nowWall,
+  /// Má smysl ptát se modelu na předmět? Ne, když je ve větě napsaný, určuje
+  /// ho učitel, nebo jde o věc mimo výuku (exkurze, platba).
+  bool _needsSubject(ParsedItem it) {
+    if (it.subject != null || it.type == ItemType.jine) return false;
+    if (it.description.trim().isEmpty) return false;
+    return schedule.teacherByName(it.teacher)?.subjects.length != 1;
+  }
+
+  Future<ParseResult> parse(String text,
       {required bool useModel, required String modelId}) async {
     final sw = Stopwatch()..start();
+    final items = _rules.parse(text);
+    final ask = [
+      for (var i = 0; i < items.length; i++)
+        if (_needsSubject(items[i])) i,
+    ];
+    if (ask.isEmpty) return ParseResult(items, elapsed: sw.elapsed);
+
+    String? reason;
+    final guessed = <int>{};
     final m = await effectiveModel(modelId);
     final label = shortLabel(m);
-    // Víc předmětů najednou: malý model je mezi sebou plete a krájí témata,
-    // pravidla je rozdělí spolehlivě (a hned).
-    final multi = _fallback.parseMultiSubject(text);
-    if (multi != null) {
-      return ParseResult(multi.map((r) => r.item).toList(),
-          source: ParseSource.rules,
-          reason: 'víc předmětů v jedné zprávě dělí pravidla, '
-              'model je mezi sebou plete',
-          elapsed: sw.elapsed);
-    }
-    String reason;
     if (!useModel) {
-      reason = 'lokální model je vypnutý v Nastavení';
-    } else if (!await models.isReady(m)) {
+      reason = 'model je vypnutý v Nastavení';
+    } else if (askOverride == null && !await models.isReady(m)) {
       reason = 'model $label není stažený (Nastavení → Lokální model)';
       status.value = ModelStatus(ModelPhase.missing, modelLabel: label);
     } else {
       try {
-        // Model se po startu načítá: počkat na něj, ne ho přeskočit.
+        // Po startu se model načítá: chvíli počkat, pak radši hned výsledek.
         final w = _warming;
-        if (w != null) await w.timeout(const Duration(minutes: 3));
+        if (w != null) await w.timeout(const Duration(seconds: 40));
         status.value = ModelStatus(ModelPhase.working, modelLabel: label);
-        final path = (await models.fileFor(m)).path;
-        await worker.start(path);
-        final raw = await worker.generate(
-            buildChatPrompt(_system, buildUserMessage(text, nowWall)), _grammar,
-            timeout: const Duration(minutes: 3));
-        final items = mergeWithRules(
-                parseLlmOutput(raw, dict), _fallback.parseDetailed(text))
-            .map((i) => reconcileModelItem(i, text, dict, schedule.teachers))
-            .map((i) => dropUnmentionedTime(i, text))
-            .toList();
+        for (final i in ask) {
+          final code = await _askSubject(m, items, i, text);
+          if (code == null) continue;
+          final it = items[i].copyWith(
+            subject: code,
+            title: '',
+            unclear: items[i].unclear.where((u) => u != 'predmet').toList(),
+          );
+          items[i] = it.copyWith(title: buildTitle(it, dict));
+          guessed.add(i);
+        }
         status.value = ModelStatus(ModelPhase.ready, modelLabel: label);
-        return ParseResult(items,
-            source: ParseSource.model, modelLabel: label, elapsed: sw.elapsed);
       } on TimeoutException {
-        reason = 'model $label neodpověděl včas';
-        status.value = ModelStatus(ModelPhase.failed,
-            modelLabel: label, error: 'neodpověděl včas');
-      } on LlmOutputException catch (e) {
-        reason = 'model $label vrátil nepoužitelnou odpověď (${e.message})';
-        status.value = ModelStatus(ModelPhase.ready, modelLabel: label);
+        if (_warming != null) {
+          reason = 'model $label se ještě načítá';
+          status.value = ModelStatus(ModelPhase.loading, modelLabel: label);
+        } else {
+          reason = 'model $label neodpověděl včas';
+          status.value =
+              ModelStatus(ModelPhase.failed, modelLabel: label, error: 'neodpověděl včas');
+        }
       } catch (e) {
         reason = 'model $label selhal: $e';
-        status.value =
-            ModelStatus(ModelPhase.failed, modelLabel: label, error: '$e');
+        status.value = ModelStatus(ModelPhase.failed, modelLabel: label, error: '$e');
       }
     }
-    return ParseResult(_fallback.parse(text),
-        source: ParseSource.rules, reason: reason, elapsed: sw.elapsed);
+    return ParseResult(items,
+        guessed: guessed, reason: reason, modelLabel: label, elapsed: sw.elapsed);
+  }
+
+  Future<String?> _askSubject(
+      ModelInfo m, List<ParsedItem> items, int i, String text) async {
+    final it = items[i];
+    // Jediná povinnost: celá věta, jinak jen její část.
+    final question = items.length == 1 ? text : '${itemTypeLabel(it.type)}: ${it.description}';
+    // Učitel s víc předměty: vybírá se jen z jeho.
+    final allowed = schedule.teacherByName(it.teacher)?.subjects;
+    final prefix = subjectPrefix(dict);
+    final prompt = subjectPrompt(dict, question);
+    final grammar = subjectGrammar(dict, only: allowed);
+    final ask = askOverride;
+    final String raw;
+    if (ask != null) {
+      raw = await ask(prefix, prompt, grammar);
+    } else {
+      await worker.start((await models.fileFor(m)).path);
+      raw = await worker.generate(prompt, grammar,
+          prefix: prefix, maxTokens: 8, timeout: const Duration(minutes: 2));
+    }
+    return parseSubjectAnswer(raw, dict);
   }
 
   /// Načte model předem (po startu aplikace), ať je první dotaz rychlý.
@@ -178,10 +204,8 @@ class ParseService {
 
   Future<void> _warmUp(ModelInfo m) async {
     await worker.start((await models.fileFor(m)).path);
-    // Zpracuje systémový prompt do KV cache (prvních pár tisíc tokenů trvá
-    // na CPU telefonu desítky sekund), další dotazy pak navážou.
-    // Stav se uloží na disk, takže příště se jen načte (pár sekund).
-    await worker.generate(buildChatPrompt(_system, ''), '',
-        maxTokens: 1, timeout: const Duration(minutes: 3), saveState: true);
+    // Zpracuje začátek zadání (na telefonu desítky sekund) a uloží ho na
+    // disk, takže příště se jen načte.
+    await worker.prepare(subjectPrefix(dict), timeout: const Duration(minutes: 3));
   }
 }

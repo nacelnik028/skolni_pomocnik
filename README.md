@@ -1,40 +1,41 @@
 # Školní plánovač
 
 Aplikace pro **Android** (Nothing Phone) a **Windows 11**. Napíšeš česky volnou větou test nebo úkol
-(„další hodinu PSI píšu test z DHCP“), aplikace ji rozebere lokálním AI modelem, podle rozvrhu najde
+(„další hodinu PSI píšu test z DHCP“), aplikace ji rozebere (vše v zařízení, offline), podle rozvrhu najde
 správnou hodinu a zapíše položku do Notion databáze **Testy & úkoly** (napojené na Notion Calendar).
 Den předem v 18:00 přijde upozornění. Úkoly a písemky, které učitel napíše k hodině ve veřejném
 rozvrhu Bakalářů, se zapíšou samy.
 
 ## Jak to funguje
 
-1. **Model** (Qwen2.5 přes llama.cpp, běží v telefonu/PC, offline) převede větu na JSON: předmět, učitel,
-   typ, popis a *druh* časového údaje. Výstup je omezený GBNF gramatikou, takže je vždy validní.
-   Model **nikdy nepočítá datum**.
-2. **Resolver** (`lib/core/resolver.dart`) z JSON + rozvrhu + prázdnin spočítá přesný den a hodinu
+1. **Pravidla** (`lib/core/fallback_parser.dart`) větu hned rozeberou: opraví překlepy v klíčových
+   slovech, najdou čas, předmět, učitele a typ, rozdělí víc povinností a zbytek je téma.
+   Když předmět ve větě chybí („test na sonety“), doplní ho podle významu **lokální model**
+   (Qwen3.5 přes llama.cpp, offline). Odpovídá jen kódem předmětu nebo „nic“ (GBNF gramatika);
+   datum, typ ani téma nikdy neurčuje. Odhad modelu je na kartě označený.
+2. **Resolver** (`lib/core/resolver.dart`) z výsledku + rozvrhu + prázdnin spočítá přesný den a hodinu
    (lichý/sudý týden, prázdniny, svátky, letní čas, „po Vánocích“, „před jarňáky“, učitel → předmět).
 3. **Náhled**: karta „Test z PSI – DHCP · st 16. 12. 2026 · 8:50–9:35“, jde upravit. Nejasnosti
    (neznámý předmět, ten den předmět není, učitel učí víc předmětů…) se vždy zeptají.
 4. **Zápis do Notionu** (kontrola duplicit, offline fronta) a naplánování upozornění.
 
-Když model chybí nebo selže, použije se **záložní parser na pravidlech** (`lib/core/fallback_parser.dart`).
-Výstup modelu se pravidly i kontroluje: jednoznačný časový údaj („zítra“, „příští úterý“, „po Vánocích“)
-a typ podle klíčového slova („test“, „DÚ“, „odevzdat“) mají přednost, předmět se srovná se zmíněným
-učitelem (Havelka → MAT) a vymyšlený učitel se zahodí.
+Když předmět opravíš (nebo uložíš odhad modelu), aplikace si slova z tématu zapamatuje a příště předmět
+pozná sama. Naučená slova jdou smazat v Nastavení → Lokální model. Bez modelu funguje všechno ostatní,
+jen se předmět v takové větě musí vybrat ručně.
 
 ## Model z Hugging Face
 
 | Volba | Repo | Soubor | Velikost | SHA256 |
 |---|---|---|---|---|
-| výchozí | [`Qwen/Qwen2.5-1.5B-Instruct-GGUF`](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) | `qwen2.5-1.5b-instruct-q4_k_m.gguf` | 1,04 GiB | `6a1a2eb6…e434e9407e` |
-| menší | [`Qwen/Qwen2.5-0.5B-Instruct-GGUF`](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 469 MiB | `74a4da8c…7b93d7a9db` |
+| výchozí na PC | [`unsloth/Qwen3.5-4B-GGUF`](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | `Qwen3.5-4B-Q4_K_M.gguf` | 2,55 GiB | `00fe7986…69ef11a4` |
+| výchozí na mobilu | [`unsloth/Qwen3.5-2B-GGUF`](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) | `Qwen3.5-2B-Q4_K_M.gguf` | 1,19 GiB | `aaf42c8b…14699223` |
 
 Model se stáhne v aplikaci (Nastavení → Lokální model), ověří se SHA256 a do APK se nebalí.
 
-Rychlost na Nothing Phone (A059, 4 vlákna CPU): systémový prompt má ~4 800 tokenů a jeho první
-zpracování po stažení trvá ~80–90 s. Výsledek (KV cache) se uloží vedle modelu (`*.gguf.kv`, ~140 MB),
-takže při dalších spuštěních je model připravený za ~5 s. Jedna věta pak trvá ~20–35 s; během přípravy
-modelu se věta rozebere pravidly.
+Měření na PC (74 vět bez napsaného předmětu z `test/rozpoznavani_vety.dart`): 4B pozná správně 73, 2B 62;
+jeden dotaz trvá 0,2–0,4 s. Neměnný začátek zadání se zpracuje jednou a uloží vedle modelu
+(`*.gguf.kv`, 30–80 MB), takže další start ho jen načte. Modely Qwen2.5 z verzí do 1.2.0 se po stažení
+nového smažou.
 
 ## Nastavení Notionu
 
@@ -157,7 +158,7 @@ powershell -ExecutionPolicy Bypass -File tool/podpisovy_klic.ps1
 Oba soubory si zazálohuj – bez nich už telefon novou verzi přes starou nenainstaluje.
 
 Vydání: zvyš `version` v `pubspec.yaml` (i číslo za `+`) a `appVersion` v `lib/app/update_check.dart` a pushni tag se stejnou
-verzí (`v1.2.0`). Workflow `.github/workflows/release.yml` zkontroluje shodu tagu, spustí testy, sestaví APK
+verzí (`v1.3.0`). Workflow `.github/workflows/release.yml` zkontroluje shodu tagu, spustí testy, sestaví APK
 i Windows ZIP a nahraje je do Releases. Bez podpisového klíče se vydání zastaví.
 
 ## Struktura
@@ -166,7 +167,7 @@ i Windows ZIP a nahraje je do Releases. Bez podpisového klíče se vydání zas
 assets/rozvrh.json      rozvrh, učitelé, prázdniny (upravitelné v nastavení)
 assets/predmety.json    předměty, aliasy, témata (upravitelné v nastavení)
 lib/core/               resolver, rozvrh, slovník, parsery, náhled (čistý Dart, testováno)
-lib/llm/                prompt, GBNF gramatika, FFI na llama.cpp, stahování modelu
+lib/llm/                otázka na předmět, FFI na llama.cpp, stahování modelu
 lib/app/                nastavení, stav, aktualizace z GitHubu
 lib/bakalari/           veřejný rozvrh, změny a úkoly → Notion
 lib/notion/             Notion REST klient, offline fronta

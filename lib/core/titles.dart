@@ -24,8 +24,8 @@ String buildTitle(ParsedItem item, SubjectDictionary dict) {
   final suffix = desc.isEmpty ? '' : ' – $desc';
   if (s == null) {
     return switch (item.type) {
-      ItemType.test => 'Test$suffix',
-      ItemType.projekt => 'Projekt$suffix',
+      ItemType.test => '${item.noun ?? 'Test'}$suffix',
+      ItemType.projekt => '${item.noun ?? 'Projekt'}$suffix',
       ItemType.odevzdat => 'Odevzdat$suffix',
       _ => desc.isEmpty ? itemTypeLabel(item.type) : _cap(desc),
     };
@@ -33,10 +33,11 @@ String buildTitle(ParsedItem item, SubjectDictionary dict) {
   final x = s.display;
   final z = s.fromPreposition;
   return switch (item.type) {
-    ItemType.test => 'Test $z $x$suffix',
+    ItemType.test => '${item.noun ?? 'Test'} $z $x$suffix',
     ItemType.ukol => 'DÚ $z $x$suffix',
     ItemType.odevzdat => desc.isEmpty ? 'Odevzdat – $x' : 'Odevzdat $desc – $x',
-    ItemType.projekt => 'Projekt – $x$suffix',
+    ItemType.projekt =>
+      item.noun == null ? 'Projekt – $x$suffix' : '${item.noun} $z $x$suffix',
     ItemType.jine => desc.isEmpty ? x : '${_cap(desc)} ($x)',
   };
 }

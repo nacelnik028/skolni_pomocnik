@@ -10,6 +10,8 @@
 #include <mutex>
 #include <chrono>
 #include <cmath>
+#include <algorithm>
+#include <cstdint>
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -30,6 +32,10 @@ llama_model *g_model = nullptr;
 llama_context *g_ctx = nullptr;
 const llama_vocab *g_vocab = nullptr;
 std::vector<llama_token> g_cached;  // tokeny, které jsou v KV cache
+// Zpracovaný neměnný začátek promptu. Modely s rekurentní pamětí (Qwen3.5)
+// neumí z paměti ubrat konec, tak se před dalším dotazem vrátí celý začátek.
+std::vector<llama_token> g_prefix;
+std::vector<uint8_t> g_prefix_state;
 std::string g_error;
 int g_n_batch = 512;
 size_t g_last_prefilled = 0;  // kolik tokenů poslední prompt skutečně počítal
@@ -60,6 +66,76 @@ void unload_locked() {
   g_model = nullptr;
   g_vocab = nullptr;
   g_cached.clear();
+  g_prefix.clear();
+  g_prefix_state.clear();
+}
+
+bool tokenize(const char *text, std::vector<llama_token> &tokens) {
+  const int len = (int)std::strlen(text);
+  tokens.resize(len + 16);
+  int n = llama_tokenize(g_vocab, text, len, tokens.data(), (int)tokens.size(),
+                         /*add_special*/ false, /*parse_special*/ true);
+  if (n < 0) {
+    tokens.resize(-n);
+    n = llama_tokenize(g_vocab, text, len, tokens.data(), (int)tokens.size(), false, true);
+  }
+  if (n <= 0) {
+    g_error = "Tokenizace selhala.";
+    return false;
+  }
+  tokens.resize(n);
+  return true;
+}
+
+bool starts_with(const std::vector<llama_token> &t, const std::vector<llama_token> &prefix) {
+  return prefix.size() <= t.size() && std::equal(prefix.begin(), prefix.end(), t.begin());
+}
+
+// Zapamatuje si obsah paměti modelu jako začátek dalších promptů.
+void snapshot_prefix() {
+  g_prefix_state.resize(llama_state_seq_get_size(g_ctx, 0));
+  const size_t n = llama_state_seq_get_data(g_ctx, g_prefix_state.data(), g_prefix_state.size(), 0);
+  if (n == 0) {
+    g_prefix.clear();
+    g_prefix_state.clear();
+    return;
+  }
+  g_prefix_state.resize(n);
+  g_prefix = g_cached;
+}
+
+// Zpracuje tokeny tak, aby jich v paměti bylo přesně [tokens]; co už tam
+// je od začátku stejné, se znovu nepočítá.
+bool prefill(std::vector<llama_token> &tokens) {
+  size_t common = 0;
+  while (common < g_cached.size() && common < tokens.size() &&
+         g_cached[common] == tokens[common]) {
+    common++;
+  }
+  if (common >= tokens.size()) common = tokens.size() - 1;  // aspoň 1 token kvůli logitům
+  llama_memory_t mem = llama_get_memory(g_ctx);
+  if (common < g_cached.size() && !llama_memory_seq_rm(mem, 0, (llama_pos)common, -1)) {
+    llama_memory_clear(mem, true);
+    common = 0;
+    if (!g_prefix.empty() && g_prefix.size() < tokens.size() && starts_with(tokens, g_prefix) &&
+        llama_state_seq_set_data(g_ctx, g_prefix_state.data(), g_prefix_state.size(), 0) > 0) {
+      common = g_prefix.size();
+    }
+  }
+  g_cached.assign(tokens.begin(), tokens.begin() + common);
+  g_last_prefilled = tokens.size() - common;
+  for (size_t i = common; i < tokens.size(); i += g_n_batch) {
+    int chunk = (int)std::min<size_t>(g_n_batch, tokens.size() - i);
+    llama_batch batch = llama_batch_get_one(tokens.data() + i, chunk);
+    if (llama_decode(g_ctx, batch) != 0) {
+      g_error = "Zpracování promptu selhalo.";
+      llama_memory_clear(mem, true);
+      g_cached.clear();
+      return false;
+    }
+    g_cached.insert(g_cached.end(), tokens.begin() + i, tokens.begin() + i + chunk);
+  }
+  return true;
 }
 }  // namespace
 
@@ -94,6 +170,8 @@ PL_API int pl_load(const char *model_path, int n_ctx, int n_threads) {
   }
   g_vocab = llama_model_get_vocab(g_model);
   g_cached.clear();
+  g_prefix.clear();
+  g_prefix_state.clear();
   return 0;
 }
 
@@ -103,6 +181,23 @@ PL_API void pl_unload() {
 }
 
 PL_API void pl_free_string(char *s) { std::free(s); }
+
+// Zpracuje neměnný začátek promptu a zapamatuje si ho. 0 = ok, <0 chyba.
+PL_API int pl_set_prefix(const char *prefix) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!g_ctx) return -1;
+  std::vector<llama_token> tokens;
+  if (!tokenize(prefix, tokens)) return -2;
+  if (g_prefix == tokens) {
+    g_last_prefilled = 0;
+    return 0;
+  }
+  auto t0 = std::chrono::steady_clock::now();
+  if (!prefill(tokens)) return -3;
+  snapshot_prefix();
+  PL_LOG("prefix %zu tok, computed %zu, %lld ms", tokens.size(), g_last_prefilled, ms_since(t0));
+  return 0;
+}
 
 // Uloží KV cache (zpracovaný systémový prompt) na disk, ať další start
 // aplikace nemusí prompt počítat znovu. Ukládá jen když poslední prompt
@@ -137,6 +232,7 @@ PL_API int pl_load_state(const char *path) {
   toks.resize(count);
   g_cached = toks;
   g_last_prefilled = 0;
+  snapshot_prefix();
   PL_LOG("state loaded, %zu tok, %lld ms", count, ms_since(t0));
   return 0;
 }
@@ -148,53 +244,17 @@ PL_API char *pl_generate(const char *prompt, const char *grammar, int max_tokens
     g_error = "Model není načtený.";
     return nullptr;
   }
-  const int len = (int)std::strlen(prompt);
-  std::vector<llama_token> tokens(len + 16);
-  int n = llama_tokenize(g_vocab, prompt, len, tokens.data(), (int)tokens.size(),
-                         /*add_special*/ false, /*parse_special*/ true);
-  if (n < 0) {
-    tokens.resize(-n);
-    n = llama_tokenize(g_vocab, prompt, len, tokens.data(), (int)tokens.size(), false, true);
-  }
-  if (n <= 0) {
-    g_error = "Tokenizace selhala.";
-    return nullptr;
-  }
-  tokens.resize(n);
-  if (n + max_tokens > (int)llama_n_ctx(g_ctx)) {
+  std::vector<llama_token> tokens;
+  if (!tokenize(prompt, tokens)) return nullptr;
+  if ((int)tokens.size() + max_tokens > (int)llama_n_ctx(g_ctx)) {
     g_error = "Prompt je příliš dlouhý pro kontext modelu.";
     return nullptr;
   }
-
-  // Znovupoužití společného začátku promptu (systémový prompt se nemění).
   auto t0 = std::chrono::steady_clock::now();
-  size_t common = 0;
-  while (common < g_cached.size() && common < tokens.size() &&
-         g_cached[common] == tokens[common]) {
-    common++;
-  }
-  if (common >= tokens.size()) common = tokens.size() - 1;  // aspoň 1 token kvůli logitům
+  if (!prefill(tokens)) return nullptr;
   llama_memory_t mem = llama_get_memory(g_ctx);
-  if (!llama_memory_seq_rm(mem, 0, (llama_pos)common, -1)) {
-    llama_memory_clear(mem, true);
-    common = 0;
-  }
-  g_cached.assign(tokens.begin(), tokens.begin() + common);
-  const size_t reused = common;
-
-  for (size_t i = common; i < tokens.size(); i += g_n_batch) {
-    int chunk = (int)std::min<size_t>(g_n_batch, tokens.size() - i);
-    llama_batch batch = llama_batch_get_one(tokens.data() + i, chunk);
-    if (llama_decode(g_ctx, batch) != 0) {
-      g_error = "Zpracování promptu selhalo.";
-      llama_memory_clear(mem, true);
-      g_cached.clear();
-      return nullptr;
-    }
-    g_cached.insert(g_cached.end(), tokens.begin() + i, tokens.begin() + i + chunk);
-  }
-  g_last_prefilled = tokens.size() - reused;
-  PL_LOG("prompt %d tok, reused %zu, prefill %lld ms", n, reused, ms_since(t0));
+  PL_LOG("prompt %zu tok, computed %zu, prefill %lld ms", tokens.size(), g_last_prefilled,
+         ms_since(t0));
 
   llama_sampler *gram = nullptr;
   if (grammar && grammar[0]) {

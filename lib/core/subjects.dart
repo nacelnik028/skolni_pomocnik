@@ -10,6 +10,9 @@ class Subject {
   final List<String> aliases;
   final List<String> topics;
 
+  /// Co se v předmětu probírá – nápověda pro lokální model.
+  final String about;
+
   const Subject({
     required this.code,
     required this.name,
@@ -17,6 +20,7 @@ class Subject {
     required this.notionName,
     required this.aliases,
     required this.topics,
+    this.about = '',
   });
 
   factory Subject.fromJson(Map<String, dynamic> j) => Subject(
@@ -26,16 +30,34 @@ class Subject {
         notionName: (j['notion'] as String?) ?? j['kod'] as String,
         aliases: List<String>.from(j['aliasy'] as List? ?? const []),
         topics: List<String>.from(j['temata'] as List? ?? const []),
+        about: (j['popis'] as String?) ?? '',
       );
+
+  Subject withTopics(List<String> extra) => extra.isEmpty
+      ? this
+      : Subject(
+          code: code,
+          name: name,
+          display: display,
+          notionName: notionName,
+          aliases: aliases,
+          topics: [...topics, ...extra],
+          about: about,
+        );
 
   Map<String, dynamic> toJson() => {
         'kod': code,
         'nazev': name,
         'zobrazeni': display,
         'notion': notionName,
+        if (about.isNotEmpty) 'popis': about,
         'aliasy': aliases,
         'temata': topics,
       };
+
+  /// Je [word] (normalizované) i téma, ne jen název předmětu („SQL“, „Python“)?
+  bool isTopicWord(String word) =>
+      topics.any((t) => wordMatches(word, normalize(t)));
 
   /// Předložka „z“ / „ze“ podle výslovnosti zkratky.
   /// „ze“ před s, z, š, ž (ZDB = „zet-dé-bé“ → „ze ZDB“).
@@ -121,7 +143,8 @@ class SubjectDictionary {
     for (var i = 0; i + words.length <= tokens.length; i++) {
       var ok = true;
       for (var k = 0; k < words.length; k++) {
-        if (!wordMatches(tokens[i + k].text, words[k])) {
+        if (!wordMatches(tokens[i + k].text, words[k],
+            maxExtra: words[k].length <= 7 ? 2 : 4)) {
           ok = false;
           break;
         }

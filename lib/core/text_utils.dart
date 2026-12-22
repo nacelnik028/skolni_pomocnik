@@ -8,13 +8,14 @@ const _diacritics = {
   'ŕ': 'r', 'ô': 'o',
 };
 
-/// Malá písmena bez diakritiky.
+/// Malá písmena bez diakritiky. Délka textu zůstává stejná, takže pozice
+/// v normalizovaném textu platí i v původním.
 String normalize(String input) {
-  final lower = input.toLowerCase();
   final sb = StringBuffer();
-  for (final rune in lower.runes) {
+  for (final rune in input.runes) {
     final ch = String.fromCharCode(rune);
-    sb.write(_diacritics[ch] ?? ch);
+    final low = ch.toLowerCase();
+    sb.write(_diacritics[low] ?? (low.length == ch.length ? low : ch));
   }
   return sb.toString();
 }
@@ -46,14 +47,22 @@ int commonPrefixLength(String a, String b) {
   return i;
 }
 
-/// Porovná slovo z textu se slovem aliasu podle pravidel zadání:
-/// krátké aliasy (< 5 znaků) jen jako celé slovo, delší podle společného
-/// začátku slova (≥ 5 znaků), aby fungovalo české skloňování.
-bool wordMatches(String token, String aliasWord) {
-  if (aliasWord.length < 5) return token == aliasWord;
+/// Porovná slovo z textu se slovem aliasu: zkratky do 3 znaků jen přesně,
+/// čtyřpísmenná slova smějí mít krátkou koncovku („gimp“ → „gimpu“), delší
+/// se porovnají podle společného začátku, aby fungovalo české skloňování.
+///
+/// [maxExtra]: o kolik smí být slovo delší než alias („elektro“ má platit
+/// pro „elektra“, ne pro „elektrárnu“).
+bool wordMatches(String token, String aliasWord, {int maxExtra = 4}) {
   if (token == aliasWord) return true;
-  // Kořen: aspoň 5 znaků a nejvýš 3 znaky koncovky aliasu se smějí lišit
-  // (databáze/databází, matika/matiky), ale „program“ ≠ „programování“.
-  final need = aliasWord.length - 3 > 5 ? aliasWord.length - 3 : 5;
+  if (token.length > aliasWord.length + maxExtra) return false;
+  if (aliasWord.length < 4) return false;
+  if (aliasWord.length == 4) {
+    return token.length <= 6 && token.startsWith(aliasWord);
+  }
+  // Kořen: aspoň 5 znaků a nejvýš 2 znaky koncovky aliasu se smějí lišit
+  // (databáze/databází, matika/matiky), ale „program“ ≠ „programování“
+  // a „elektrárna“ ≠ „elektřina“.
+  final need = aliasWord.length - 2 > 5 ? aliasWord.length - 2 : 5;
   return commonPrefixLength(token, aliasWord) >= need;
 }

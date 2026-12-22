@@ -10,12 +10,13 @@ import 'llama_ffi.dart';
 
 class _Request {
   final int id;
-  final String prompt;
+  final String? prompt; // null = jen připravit začátek
   final String grammar;
   final int maxTokens;
-  final String? saveStateTo;
-  const _Request(this.id, this.prompt, this.grammar, this.maxTokens,
-      [this.saveStateTo]);
+
+  /// Neměnný začátek promptu, který si model pamatuje mezi dotazy.
+  final String prefix;
+  const _Request(this.id, this.prompt, this.grammar, this.maxTokens, this.prefix);
 }
 
 class _Response {
@@ -78,20 +79,26 @@ class LlmWorker {
   /// Soubor s uloženou KV cache vedle modelu.
   static String statePathFor(String modelPath) => '$modelPath.kv';
 
-  /// [saveState]: po odpovědi uložit KV cache na disk (jen když se prompt
-  /// opravdu přepočítával), aby příští start aplikace nemusel čekat.
+  /// Zpracuje [prefix] předem a uloží ho na disk, aby příští start aplikace
+  /// nemusel čekat.
+  Future<void> prepare(String prefix, {Duration timeout = const Duration(minutes: 3)}) =>
+      _request(null, '', 0, prefix, timeout);
+
+  /// Odpověď na [prompt], který začíná textem [prefix].
   Future<String> generate(String prompt, String grammar,
-      {int maxTokens = 512,
-      Duration timeout = const Duration(seconds: 90),
-      bool saveState = false}) {
+          {required String prefix,
+          int maxTokens = 512,
+          Duration timeout = const Duration(seconds: 90)}) =>
+      _request(prompt, grammar, maxTokens, prefix, timeout);
+
+  Future<String> _request(
+      String? prompt, String grammar, int maxTokens, String prefix, Duration timeout) {
     final send = _send;
     if (send == null) return Future.error(StateError('Model není načtený.'));
     final id = _nextId++;
     final c = Completer<String>();
     _pending[id] = c;
-    final path = _loadedPath;
-    send.send(_Request(id, prompt, grammar, maxTokens,
-        saveState && path != null ? statePathFor(path) : null));
+    send.send(_Request(id, prompt, grammar, maxTokens, prefix));
     return c.future.timeout(timeout, onTimeout: () {
       _pending.remove(id);
       // Nativní volání nejde přerušit → izolát zahodíme, při dalším dotazu
@@ -139,19 +146,22 @@ class LlmWorker {
     port.listen((msg) {
       if (msg is _Request) {
         try {
-          final out =
-              native.generate(msg.prompt, msg.grammar, maxTokens: msg.maxTokens);
-          final save = msg.saveStateTo;
-          if (save != null) {
+          native.setPrefix(msg.prefix);
+          final prompt = msg.prompt;
+          if (prompt == null) {
             try {
+              final save = statePathFor(path);
               final tmp = '$save.tmp';
-              if (native.saveState(tmp, minNew: 256)) {
+              if (native.saveState(tmp, minNew: 64)) {
                 File(tmp).renameSync(save);
               }
             } catch (_) {
               // Uložení stavu je jen zrychlení – chyba nevadí.
             }
+            reply.send(_Response(msg.id, '', null));
+            return;
           }
+          final out = native.generate(prompt, msg.grammar, maxTokens: msg.maxTokens);
           reply.send(_Response(msg.id, out, null));
         } catch (e) {
           reply.send(_Response(msg.id, null, e.toString()));

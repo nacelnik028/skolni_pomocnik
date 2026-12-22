@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../bakalari/public_timetable.dart' show schoolYearOf;
 import '../core/actual_timetable.dart';
+import '../core/learned.dart';
 import '../core/prague_time.dart';
 import '../core/schedule.dart';
 import '../core/subjects.dart';
@@ -43,6 +44,7 @@ class LoadedData {
     schedule = withBakalariPermanent(
         schedule, settings.permanentLessonsJson, settings.permanentTeachersJson);
     dict = withMissingSubjects(dict, settings.permanentLessonsJson);
+    dict = withLearned(dict, settings.learnedTopics);
     schedule = rollSchoolYear(schedule, today);
     return LoadedData(schedule, dict, ds, dd);
   }

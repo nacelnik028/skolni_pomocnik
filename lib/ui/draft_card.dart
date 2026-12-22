@@ -118,13 +118,6 @@ class DraftCard extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if (d.check.suggestion != null)
-                        ActionChip(
-                          avatar: Icon(Icons.lightbulb_outline_rounded, size: 18, color: p.odevzdat),
-                          label: Text('Návrh: ${d.check.suggestion}'),
-                          onPressed: () => onChanged(
-                              app.drafts.withSubject(d, d.check.suggestion, app.now())),
-                        ),
                       ActionChip(
                         avatar: const Icon(Icons.list_rounded, size: 18),
                         label: const Text('Vybrat…'),
