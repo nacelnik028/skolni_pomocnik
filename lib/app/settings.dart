@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -36,7 +37,107 @@ class AppSettings {
     }
   }
 
+  // --- Úkoly z veřejného rozvrhu -------------------------------------------
+  /// Zapisovat úkoly a testy z rozvrhu do Notionu.
+  bool get tasksToNotion => prefs.getBool('tasks_to_notion') ?? true;
+  set tasksToNotion(bool v) => prefs.setBool('tasks_to_notion', v);
+
+  String? get taskStatus => prefs.getString('tasks_status');
+  set taskStatus(String? v) =>
+      v == null ? prefs.remove('tasks_status') : prefs.setString('tasks_status', v);
+
+  /// Už zpracované úkoly: ID → den (ISO).
+  Map<String, String> get knownTasks {
+    try {
+      return Map<String, String>.from(jsonDecode(prefs.getString('tasks_known') ?? '{}') as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  set knownTasks(Map<String, String> v) => prefs.setString('tasks_known', jsonEncode(v));
+
+  // --- Upozornění na změnu rozvrhu -----------------------------------------
+  bool get notifyScheduleChanges => prefs.getBool('notify_schedule') ?? true;
+  set notifyScheduleChanges(bool v) => prefs.setBool('notify_schedule', v);
+
+  /// Změny, o kterých uživatel už ví (den → klíče). Null = ještě nic uloženo.
+  Map<String, Set<String>>? get knownScheduleFacts {
+    final raw = prefs.getString('schedule_facts');
+    if (raw == null) return null;
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          e.key as String: (e.value as List).cast<String>().toSet(),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  set knownScheduleFacts(Map<String, Set<String>>? v) => v == null
+      ? prefs.remove('schedule_facts')
+      : prefs.setString(
+          'schedule_facts', jsonEncode({for (final e in v.entries) e.key: e.value.toList()}));
+
+  // --- Nová verze -----------------------------------------------------------
+  static const _githubKey = 'github_token';
+
+  /// Token jen pro čtení, potřeba jen u soukromého repozitáře.
+  Future<String?> readGithubToken() async {
+    try {
+      final t = (await _secure.read(key: _githubKey))?.trim();
+      return t == null || t.isEmpty ? null : t;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<void> writeGithubToken(String? t) => t == null || t.trim().isEmpty
+      ? _secure.delete(key: _githubKey)
+      : _secure.write(key: _githubKey, value: t.trim());
+
+  void _setOrRemove(String key, String? v) =>
+      v == null ? prefs.remove(key) : prefs.setString(key, v);
+
+  /// Aktualizovat se samo (stáhnout a nainstalovat novou verzi).
+  bool get autoUpdate => prefs.getBool('auto_update') ?? true;
+  set autoUpdate(bool v) => prefs.setBool('auto_update', v);
+
+  /// Poslední známé vydání (JSON z `AppRelease`).
+  String? get latestReleaseJson => prefs.getString('update_release');
+  set latestReleaseJson(String? v) => _setOrRemove('update_release', v);
+
+  /// Verze, kterou se aplikace už sama zkusila nainstalovat (podruhé jen ručně).
+  String? get updateAttempted => prefs.getString('update_attempted');
+  Future<void> setUpdateAttempted(String v) => prefs.setString('update_attempted', v);
+  String? get updateError => prefs.getString('update_error');
+  set updateError(String? v) => _setOrRemove('update_error', v);
+
+  /// Verze, na kterou už upozornění přišlo.
+  String? get updateNotified => prefs.getString('update_notified');
+  set updateNotified(String? v) => _setOrRemove('update_notified', v);
+
+  DateTime? get updateCheckedAt => DateTime.tryParse(prefs.getString('update_checked') ?? '');
+  set updateCheckedAt(DateTime? v) => _setOrRemove('update_checked', v?.toIso8601String());
+
+  /// Naposledy načtené položky z Notionu (přehled funguje i bez internetu).
+  String? get upcomingCacheJson => prefs.getString('upcoming_cache');
+  set upcomingCacheJson(String? v) =>
+      v == null ? prefs.remove('upcoming_cache') : prefs.setString('upcoming_cache', v);
+
   // --- Bakaláři (veřejný rozvrh, bez přihlášení) ---------------------------
+  static const defaultBakalariUrl = 'https://bakalari.spssol.cz/bakaweb';
+
+  /// Výchozí třída 2.D (2026/27), skupina 1 – dokud ji uživatel neodpojí.
+  void applyDefaultClass() {
+    if (bakalariUrl != null || (prefs.getBool('bakalari_disconnected') ?? false)) return;
+    bakalariUrl = defaultBakalariUrl;
+    setBakalariClass('2.D', 2026);
+    bakalariClassId = '39';
+    bakalariGroups = const ['1'];
+  }
+
   /// Adresa Bakalářů školy, např. https://bakalari.skola.cz/bakaweb.
   String? get bakalariUrl => prefs.getString('bakalari_url');
   set bakalariUrl(String? v) =>
@@ -59,7 +160,10 @@ class AppSettings {
 
   /// Moje skupiny (např. „1“). Celotřídní hodiny platí vždy.
   List<String> get bakalariGroups => prefs.getStringList('bakalari_groups') ?? const [];
-  set bakalariGroups(List<String> v) => prefs.setStringList('bakalari_groups', v);
+  set bakalariGroups(List<String> v) {
+    prefs.setStringList('bakalari_groups', v);
+    knownScheduleFacts = null; // jiná skupina = jiný rozvrh, ne „změna“
+  }
 
   /// Skupiny nalezené ve stálém rozvrhu (pro výběr v nastavení).
   List<String> get bakalariKnownGroups =>
@@ -79,6 +183,7 @@ class AppSettings {
       : prefs.setString('permanent_teachers', v);
 
   void clearBakalari() {
+    prefs.setBool('bakalari_disconnected', true);
     for (final k in [
       'bakalari_url',
       'bakalari_class_name',
@@ -90,6 +195,7 @@ class AppSettings {
       'permanent_teachers',
       'actual_timetable',
       'bakalari_status',
+      'schedule_facts',
     ]) {
       prefs.remove(k);
     }

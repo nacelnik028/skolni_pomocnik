@@ -188,7 +188,11 @@ class BakalariSyncReport {
   final int created;
   final int trashed;
   final ActualTimetable timetable;
-  const BakalariSyncReport(this.moved, this.created, this.trashed, this.timetable);
+
+  /// Úkoly a testy uvedené v rozvrhu.
+  final List<TimetableTask> tasks;
+  const BakalariSyncReport(this.moved, this.created, this.trashed, this.timetable,
+      {this.tasks = const []});
 
   String get summary {
     final parts = [
@@ -294,9 +298,11 @@ Future<BakalariSyncReport?> syncBakalari({
     }
 
     final days = <ActualDay>[];
+    final tasks = <TimetableTask>[];
     for (final kind in const ['Actual', 'Next']) {
       final page = await client.fetch(ref, kind);
       days.addAll(parsePublicWeek(page.data, groups, data.dict, now));
+      tasks.addAll(parsePublicTasks(page.data, groups, data.dict, now));
     }
     tt = ActualTimetable(days, fetchedAt: DateTime.now());
     if (!tt.isEmpty) settings.actualTimetableJson = tt.toJsonString();
@@ -333,7 +339,7 @@ Future<BakalariSyncReport?> syncBakalari({
         }
       }
     }
-    final report = BakalariSyncReport(moved, created, trashed, tt);
+    final report = BakalariSyncReport(moved, created, trashed, tt, tasks: tasks);
     settings.bakalariStatus = 'Rozvrh $expected načten ${formatDateCz(now)} ${hhmm(now)} – '
         '${report.summary}${notes.isEmpty ? '' : '; ${notes.join('; ')}'}.';
     return report;

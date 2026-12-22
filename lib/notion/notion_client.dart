@@ -42,6 +42,9 @@ class NotionEntry {
   /// Vlastní text stránky místo „Téma / Učitel / Zadáno“ (změny rozvrhu).
   final List<String>? customBody;
 
+  /// ID úkolu z rozvrhu Bakalářů (proti dvojímu zápisu).
+  final String? bakalariId;
+
   const NotionEntry({
     required this.title,
     required this.date,
@@ -54,6 +57,7 @@ class NotionEntry {
     this.originalText = '',
     this.teacherName,
     this.customBody,
+    this.bakalariId,
   });
 
   bool get allDay => start == null;
@@ -70,6 +74,7 @@ class NotionEntry {
         'originalText': originalText,
         'teacherName': teacherName,
         if (customBody != null) 'customBody': customBody,
+        if (bakalariId != null) 'bakalariId': bakalariId,
       };
 
   factory NotionEntry.fromJson(Map<String, dynamic> j) {
@@ -87,6 +92,7 @@ class NotionEntry {
       originalText: (j['originalText'] as String?) ?? '',
       teacherName: j['teacherName'] as String?,
       customBody: (j['customBody'] as List?)?.cast<String>(),
+      bakalariId: j['bakalariId'] as String?,
     );
   }
 }
@@ -113,9 +119,42 @@ class NotionItem {
     required this.done,
     required this.url,
     required this.subjectPageIds,
+    this.bakalariId,
   });
 
+  /// ID úkolu z Bakalářů, když položku zapsala aplikace odtud.
+  final String? bakalariId;
+
   bool get allDay => start == null;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'date': date?.toIso8601String(),
+        'start': start?.toIso8601String(),
+        'end': end?.toIso8601String(),
+        'tags': tags,
+        'done': done,
+        'url': url,
+        'subjects': subjectPageIds,
+        'bakalariId': bakalariId,
+      };
+
+  factory NotionItem.fromJson(Map<String, dynamic> j) {
+    DateTime? p(String k) => j[k] == null ? null : DateTime.parse(j[k] as String);
+    return NotionItem(
+      id: j['id'] as String,
+      title: j['title'] as String,
+      date: p('date'),
+      start: p('start'),
+      end: p('end'),
+      tags: (j['tags'] as List).cast<String>(),
+      done: j['done'] as bool,
+      url: j['url'] as String,
+      subjectPageIds: (j['subjects'] as List).cast<String>(),
+      bakalariId: j['bakalariId'] as String?,
+    );
+  }
 }
 
 class CreatedPage {
@@ -168,6 +207,14 @@ Map<String, dynamic> buildCreatePageBody(
           ]
         },
       NotionProps.done: {'checkbox': false},
+      if (e.bakalariId != null)
+        NotionProps.bakalariId: {
+          'rich_text': [
+            {
+              'text': {'content': e.bakalariId}
+            }
+          ]
+        },
     },
     if (lines.isNotEmpty)
       'children': [
@@ -523,6 +570,61 @@ class NotionClient {
     }
   }
 
+  /// Přidá do databáze textovou vlastnost „Bakaláři ID“, když tam není.
+  /// Ostatní vlastnosti PATCH nemění.
+  Future<void> ensureBakalariIdProperty() async {
+    final path = usesDataSource(version)
+        ? '/data_sources/${NotionIds.testsDataSourceId}'
+        : '/databases/${NotionIds.testsDatabaseId}';
+    final j = await _send('GET', path);
+    final prop = ((j['properties'] as Map?) ?? const {})[NotionProps.bakalariId];
+    if (prop is Map) {
+      if (prop['type'] == 'rich_text') return;
+      throw NotionException(
+          'Vlastnost „${NotionProps.bakalariId}“ v Notionu musí být typu Text.');
+    }
+    try {
+      await _send('PATCH', path, body: {
+        'properties': {
+          NotionProps.bakalariId: {'rich_text': <String, dynamic>{}}
+        }
+      });
+    } on NotionException catch (e) {
+      throw NotionException(
+          'Nepodařilo se přidat vlastnost „${NotionProps.bakalariId}“ (${e.message}). '
+          'Přidej ji v databázi „Testy & úkoly“ ručně jako Text.',
+          statusCode: e.statusCode,
+          code: e.code);
+    }
+    _propIdCache.remove(NotionIds.testsDataSourceId);
+  }
+
+  /// Stránky (i hotové) podle ID úkolu z Bakalářů.
+  Future<Map<String, NotionItem>> itemsByBakalariId(List<String> ids) async {
+    final out = <String, NotionItem>{};
+    for (var i = 0; i < ids.length; i += 50) {
+      final part = ids.sublist(i, i + 50 > ids.length ? ids.length : i + 50);
+      final res = await _query(
+        NotionIds.testsDataSourceId,
+        filter: {
+          'or': [
+            for (final id in part)
+              {
+                'property': NotionProps.bakalariId,
+                'rich_text': {'equals': id}
+              },
+          ]
+        },
+        properties: [..._itemProps, NotionProps.bakalariId],
+        legacyDatabaseId: NotionIds.testsDatabaseId,
+      );
+      for (final it in res.map(_toItem)) {
+        if (it.bakalariId != null) out.putIfAbsent(it.bakalariId!, () => it);
+      }
+    }
+    return out;
+  }
+
   /// Záznamy se štítkem [tag] v rozsahu dní (včetně hotových).
   Future<List<NotionItem>> itemsWithTag(String tag, DateTime from, DateTime to) async {
     final res = await _query(
@@ -617,6 +719,10 @@ class NotionClient {
       }
     }
     final done = props[NotionProps.done];
+    final bk = props[NotionProps.bakalariId];
+    final bkId = bk is Map && bk['rich_text'] is List
+        ? (bk['rich_text'] as List).map((t) => (t as Map)['plain_text'] ?? '').join().trim()
+        : '';
     return NotionItem(
       id: p['id'] as String,
       title: _title(p),
@@ -627,6 +733,7 @@ class NotionClient {
       done: done is Map && done['checkbox'] == true,
       url: (p['url'] as String?) ?? '',
       subjectPageIds: rel,
+      bakalariId: bkId.isEmpty ? null : bkId,
     );
   }
 

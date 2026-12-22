@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_state.dart';
+import '../app/update_check.dart';
 import '../bakalari/bakalari_client.dart';
 import '../bakalari/public_timetable.dart';
 import '../llm/model_manager.dart';
@@ -15,6 +16,7 @@ import '../notion/offline_queue.dart';
 import '../notifications/notification_service.dart';
 import 'model_status.dart';
 import 'theme.dart';
+import 'update_card.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppState app;
@@ -36,6 +38,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _modelError;
   bool? _batteryOk;
   final _bakaLink = TextEditingController();
+  bool _updateBusy = false;
   bool _bakaBusy = false;
   String? _bakaMsg;
 
@@ -120,6 +123,51 @@ class _SettingsPageState extends State<SettingsPage> {
     } finally {
       if (mounted) setState(() => _bakaBusy = false);
     }
+  }
+
+  // --- Nová verze ------------------------------------------------------------
+  Future<void> _checkUpdate() async {
+    setState(() => _updateBusy = true);
+    try {
+      await app.checkUpdate(force: true);
+    } finally {
+      if (mounted) setState(() => _updateBusy = false);
+    }
+  }
+
+  Future<void> _editGithubToken() async {
+    final ctrl = TextEditingController();
+    final token = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('GitHub token'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Na GitHubu: Settings → Developer settings → Fine-grained tokens. '
+                'Vyber jen repozitář skolni_pomocnik a právo Contents: Read-only. '
+                'Uloží se do zabezpečeného úložiště.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Token'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Smazat uložený')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Uložit')),
+        ],
+      ),
+    );
+    if (token == null || !mounted) return;
+    await app.settings.writeGithubToken(token);
+    await _checkUpdate();
   }
 
   Future<void> _bakaToggleGroup(String g, bool on) async {
@@ -222,7 +270,7 @@ class _SettingsPageState extends State<SettingsPage> {
         );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Nastavení')),
+      appBar: const PageBar('Nastavení', showRefresh: false),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
@@ -347,7 +395,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ]),
 
-                const SectionLabel('Bakaláři – změny rozvrhu'),
+                const SectionLabel('Bakaláři – rozvrh a úkoly'),
                 group([
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
@@ -450,19 +498,29 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const Divider(),
                   SwitchListTile(
-                    secondary: const Icon(Icons.edit_calendar_outlined),
+                    secondary: const TileIcon(Icons.edit_calendar_outlined),
                     title: const Text('Upravovat Notion podle změn'),
                     subtitle: const Text('Test na odpadlé hodině přesune na další hodinu předmětu; '
                         'volno a odpadlé hodiny zapíše se štítkem „Změna rozvrhu“.'),
                     value: s.bakalariAdjustNotion,
                     onChanged: (v) => setState(() => s.bakalariAdjustNotion = v),
                   ),
+                  const Divider(),
+                  SwitchListTile(
+                    secondary: const TileIcon(Icons.assignment_outlined),
+                    title: const Text('Úkoly z rozvrhu do Notionu'),
+                    subtitle: Text('Úkoly a písemky, které učitel napíše k hodině ve veřejném '
+                        'rozvrhu, se samy zapíšou do kalendáře.'
+                        '${s.tasksToNotion && s.taskStatus != null ? '\n${s.taskStatus}' : ''}'),
+                    value: s.tasksToNotion,
+                    onChanged: (v) => setState(() => s.tasksToNotion = v),
+                  ),
                 ]),
 
                 const SectionLabel('Lokální model (AI)'),
                 group([
                   SwitchListTile(
-                    secondary: const Icon(Icons.auto_awesome_outlined),
+                    secondary: const TileIcon(Icons.auto_awesome_outlined),
                     title: const Text('Rozebírat větu modelem'),
                     subtitle: const Text('Vypnuto = jen záložní parser na pravidlech.'),
                     value: s.useModel,
@@ -544,7 +602,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SectionLabel('Upozornění'),
                 group([
                   SwitchListTile(
-                    secondary: const Icon(Icons.notifications_outlined),
+                    secondary: const TileIcon(Icons.notifications_outlined),
                     title: const Text('Upozornění na tomto zařízení'),
                     subtitle: const Text('Aby nechodila dvakrát na PC i na mobil.'),
                     value: s.notificationsOnDevice,
@@ -559,7 +617,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const Divider(),
                   ListTile(
-                    leading: const Icon(Icons.nightlight_outlined),
+                    leading: const TileIcon(Icons.nightlight_outlined),
                     title: const Text('Den předem v'),
                     trailing: _TimePill(_hm(s.reminderHour, s.reminderMinute)),
                     onTap: () async {
@@ -574,7 +632,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const Divider(),
                   SwitchListTile(
-                    secondary: const Icon(Icons.quiz_outlined),
+                    secondary: const TileIcon(Icons.published_with_changes_rounded),
+                    title: const Text('Změna rozvrhu'),
+                    subtitle: const Text('Odpadlá hodina, suplování, jiný začátek nebo konec dne. '
+                        'V noci přijde potichu.'),
+                    value: s.notifyScheduleChanges,
+                    onChanged: s.notificationsOnDevice
+                        ? (v) => setState(() => s.notifyScheduleChanges = v)
+                        : null,
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    secondary: const TileIcon(Icons.quiz_outlined),
                     title: const Text('U testů i ráno v den testu'),
                     value: s.morningReminderForTests,
                     onChanged: (v) async {
@@ -584,7 +653,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   if (s.morningReminderForTests)
                     ListTile(
-                      leading: const Icon(Icons.wb_sunny_outlined),
+                      leading: const TileIcon(Icons.wb_sunny_outlined),
                       title: const Text('Ráno v'),
                       trailing: _TimePill(_hm(s.morningHour, s.morningMinute)),
                       onTap: () async {
@@ -600,7 +669,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   if (Platform.isAndroid) ...[
                     const Divider(),
                     ListTile(
-                      leading: const Icon(Icons.battery_saver_outlined),
+                      leading: const TileIcon(Icons.battery_saver_outlined),
                       title: const Text('Optimalizace baterie'),
                       subtitle: Text(_batteryOk == true
                           ? 'Vypnutá – upozornění chodí včas.'
@@ -621,10 +690,50 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ]),
 
+                const SectionLabel('Aplikace'),
+                group([
+                  ListTile(
+                    leading: const TileIcon(Icons.system_update_rounded),
+                    title: const Text('Verze $appVersion'),
+                    subtitle: Text(app.update != null
+                        ? 'Na GitHubu je novější ${app.update!.version}.'
+                        : s.updateError ??
+                            (s.updateCheckedAt == null
+                                ? 'Zatím nezkontrolováno.'
+                                : 'Máš nejnovější verzi.')),
+                    trailing: TextButton(
+                        onPressed: _updateBusy ? null : _checkUpdate,
+                        child: const Text('Zkontrolovat')),
+                  ),
+                  UpdateCard(app: app, padding: const EdgeInsets.fromLTRB(12, 0, 12, 12)),
+                  const Divider(),
+                  SwitchListTile(
+                    secondary: const TileIcon(Icons.autorenew_rounded),
+                    title: const Text('Aktualizovat automaticky'),
+                    subtitle: Text(Platform.isWindows
+                        ? 'Nová verze se stáhne na pozadí a nainstaluje při příštím spuštění.'
+                        : 'Nová verze se stáhne na Wi-Fi. První instalaci potvrdíš, '
+                            'další proběhnou samy, když aplikaci odložíš.'),
+                    value: s.autoUpdate,
+                    onChanged: (v) {
+                      setState(() => s.autoUpdate = v);
+                      if (v) unawaited(app.updater.prepare());
+                    },
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: const TileIcon(Icons.key_rounded),
+                    title: const Text('GitHub token'),
+                    subtitle: const Text('Jen když je repozitář soukromý. Stačí právo číst obsah.'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _editGithubToken,
+                  ),
+                ]),
+
                 const SectionLabel('Rozvrh, prázdniny, učitelé a předměty'),
                 group([
                   ListTile(
-                    leading: const Icon(Icons.calendar_view_week_outlined),
+                    leading: const TileIcon(Icons.calendar_view_week_outlined),
                     title: const Text('Rozvrh, prázdniny a učitelé'),
                     subtitle: Text('${app.schedule.lessons.length} hodin · '
                         '${app.schedule.holidays.length} volna · ${app.schedule.teachers.length} učitelů'),
@@ -635,7 +744,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const Divider(),
                   ListTile(
-                    leading: const Icon(Icons.translate_rounded),
+                    leading: const TileIcon(Icons.translate_rounded),
                     title: const Text('Předměty a aliasy'),
                     subtitle: Text('${app.dict.subjects.length} předmětů'),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -645,7 +754,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const Divider(),
                   ListTile(
-                    leading: const Icon(Icons.restore_rounded),
+                    leading: const TileIcon(Icons.restore_rounded),
                     title: const Text('Obnovit výchozí rozvrh a předměty'),
                     onTap: () {
                       app.updateData(reset: true);

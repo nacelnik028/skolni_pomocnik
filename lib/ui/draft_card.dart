@@ -207,12 +207,8 @@ class DraftCard extends StatelessWidget {
         children: [
           for (final s in app.dict.subjects)
             ListTile(
-              leading: CircleAvatar(
-                radius: 20,
-                backgroundColor: Theme.of(ctx).colorScheme.surfaceContainerHigh,
-                child: Text(s.display,
-                    style: Theme.of(ctx).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800)),
-              ),
+              leading: SizedBox(
+                  width: 56, child: Center(child: SubjectBadge(code: s.code, label: s.display))),
               title: Text(s.name),
               onTap: () => Navigator.pop(ctx, s.code),
             ),

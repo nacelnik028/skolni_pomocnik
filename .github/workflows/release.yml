@@ -25,6 +25,12 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+      # Aplikace se aktualizuje podle tagu – musí sedět s verzí uvnitř.
+      - name: Tag odpovídá verzi v pubspec.yaml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          v=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, ale pubspec má $v"; exit 1; }
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -44,6 +50,12 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+      # Bez stálého klíče má každé APK jiný podpis a telefon aktualizaci odmítne.
+      - name: Vydání musí být podepsané stálým klíčem
+        if: startsWith(github.ref, 'refs/tags/') && env.HAS_KEYSTORE != 'true'
+        run: |
+          echo "Chybí ANDROID_KEYSTORE_* v GitHub Secrets – spusť tool/podpisovy_klic.ps1"
+          exit 1
       - name: Podpisový klíč (z GitHub Secrets)
         if: env.HAS_KEYSTORE == 'true'
         env:

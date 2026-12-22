@@ -12,6 +12,9 @@
     <!-- Diktování hlasem -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
+    <!-- Aktualizace z GitHub Releases -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <application
         android:label="Školní plánovač"
         android:name="${applicationName}"
@@ -36,6 +39,7 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
         <!-- flutter_local_notifications: plánovaná upozornění a jejich obnova po restartu -->
         <receiver android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />

@@ -219,6 +219,10 @@ Map _mergePraxe(List<Map> atoms) {
     'TeacherFullname': uniq(atoms.map((a) => stripTitles(_s(a['TeacherFullname'])))).join(' / '),
     'HasChanged': false,
     'ChangeInfo': '',
+    // Neví se, čí dílna to je – poznámky jednotlivých dílen se neberou.
+    'Homeworks': null,
+    'Notice': '',
+    'Theme': '',
   };
 }
 
@@ -449,4 +453,109 @@ List<ActualDay> parsePublicWeek(Map<String, dynamic> data, Set<String> groups,
   }
   if (workDays > 0 && hoursSeen == 0) return const [];
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Úkoly a testy uvedené v rozvrhu
+
+/// Úkol nebo test, který učitel uvedl k hodině ve veřejném rozvrhu.
+class TimetableTask {
+  /// Stálé ID (den + předmět + druh, příp. ID úkolu z Bakalářů).
+  final String id;
+  final String code;
+  final bool isTest;
+  final DateTime start; // nástěnný čas
+  final DateTime end;
+  final String text;
+  const TimetableTask({
+    required this.id,
+    required this.code,
+    required this.isTest,
+    required this.start,
+    required this.end,
+    required this.text,
+  });
+
+  DateTime get date => dateOnly(start);
+  @override
+  String toString() => '$id $text';
+}
+
+// `\b` v Dartu nezná diakritiku, proto vlastní hranice slova.
+const _wb = r'(?<![\p{L}\p{N}])';
+const _we = r'(?![\p{L}\p{N}])';
+
+final _taskRe = RegExp(
+    '$_wb(?:d\\.?\\s?ú\\.?|domácí(?:ho|m|mu)? úkol(?:u|y|em)?|úkol(?:u|y|em)?|odevzd(?:at|ání|ejte|áváme))$_we',
+    caseSensitive: false,
+    unicode: true);
+final _testRe = RegExp(
+    '$_wb(?:písemk[ayuo]u?|(?:písemná|kontrolní|čtvrtletní|pololetní|slohová) práce|prověrk[ayuo]u?|test(?:em)?|didaktický test)$_we',
+    caseSensitive: false,
+    unicode: true);
+
+/// „Oprava písemky“, „příprava na test“, „kontrola DÚ“ – v té hodině se nic
+/// nepíše ani neodevzdává.
+final _aboutRe = RegExp(
+    '$_wb(?:oprav[ay]|rozbor|(?:vy|z)?hodnocení|kontrola|příprava na|opakování (?:na|před)|po|před)'
+    '\\s+(?:\\p{L}+\\s+)?\$',
+    caseSensitive: false,
+    unicode: true);
+
+/// Druh podle textu poznámky / tématu: true = test, false = úkol, null = nic.
+/// Přednost má slovo, které je v textu dřív („DÚ: příprava na test“ je úkol).
+bool? taskKindOf(String text) {
+  Match? first(RegExp re) =>
+      re.allMatches(text).where((m) => !_aboutRe.hasMatch(text.substring(0, m.start))).firstOrNull;
+  final task = first(_taskRe), test = first(_testRe);
+  if (task == null && test == null) return null;
+  if (task == null) return true;
+  if (test == null) return false;
+  return test.start < task.start;
+}
+
+/// Úkoly a testy z jednoho týdne veřejného rozvrhu.
+///
+/// Zdroje: seznam úkolů u hodiny (`Homeworks` – škola ho zatím veřejně
+/// neplní), poznámka k hodině (`Notice`) a téma (`Theme`). Z poznámky a tématu
+/// jen to, co výslovně mluví o úkolu nebo písemce.
+List<TimetableTask> parsePublicTasks(Map<String, dynamic> data, Set<String> groups,
+    SubjectDictionary dict, DateTime today) {
+  final out = <String, TimetableTask>{};
+  for (final day in ((data['Days'] as List?) ?? const []).cast<Map>()) {
+    final date = _dateNear(_s(day['Date']), dateOnly(today));
+    if (date == null || day['DayOff'] == true) continue;
+    for (final h in ((day['Hours'] as List?) ?? const []).cast<Map>()) {
+      final s = _minutes(h['Begin']), e = _minutes(h['End']);
+      if (s == null || e == null) continue;
+      for (final a in _myAtoms((h['Atoms'] as List?) ?? const [], groups)) {
+        final code = _code(dict, a);
+        // Dvouhodinovka má tentýž text u obou hodin → stejné ID, jeden zápis.
+        void add(String id, bool isTest, String text) => out.putIfAbsent(
+            id,
+            () => TimetableTask(
+                  id: id,
+                  code: code,
+                  isTest: isTest,
+                  start: date.add(Duration(minutes: s)),
+                  end: date.add(Duration(minutes: e)),
+                  text: text,
+                ));
+        final prefix = '${isoDate(date)} $code';
+        final homeworks = ((a['Homeworks'] as List?) ?? const []).whereType<Map>().toList();
+        for (var i = 0; i < homeworks.length; i++) {
+          final text = _s(homeworks[i]['Content']);
+          if (text.isEmpty) continue;
+          final id = _s(homeworks[i]['ID'] ?? homeworks[i]['Id']);
+          add(id.isNotEmpty ? id : '$prefix úkol ${i + 1}', false, text);
+        }
+        for (final text in [_s(a['Notice']), _s(a['Theme'])]) {
+          final isTest = taskKindOf(text);
+          if (isTest == null || (!isTest && homeworks.isNotEmpty)) continue;
+          add('$prefix ${isTest ? 'test' : 'úkol'}', isTest, text);
+        }
+      }
+    }
+  }
+  return out.values.toList();
 }

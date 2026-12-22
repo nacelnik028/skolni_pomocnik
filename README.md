@@ -3,7 +3,8 @@
 Aplikace pro **Android** (Nothing Phone) a **Windows 11**. Napíšeš česky volnou větou test nebo úkol
 („další hodinu PSI píšu test z DHCP“), aplikace ji rozebere lokálním AI modelem, podle rozvrhu najde
 správnou hodinu a zapíše položku do Notion databáze **Testy & úkoly** (napojené na Notion Calendar).
-Den předem v 18:00 přijde upozornění.
+Den předem v 18:00 přijde upozornění. Úkoly a písemky, které učitel napíše k hodině ve veřejném
+rozvrhu Bakalářů, se zapíšou samy.
 
 ## Jak to funguje
 
@@ -45,12 +46,13 @@ Používá se `Notion-Version: 2026-12-01` (zápis přes data source). Verze jde
 
 ## Rozvrh a změny z Bakalářů (veřejný rozvrh, bez přihlášení)
 
-Nastavení → **Bakaláři – změny rozvrhu** → vlož odkaz na veřejný rozvrh třídy z webu školy
+Aplikace je přednastavená na **2.D, skupina 1**. Jiná třída: Nastavení → **Bakaláři – rozvrh a úkoly**
+→ Odpojit → vlož odkaz na veřejný rozvrh třídy z webu školy
 (`https://…/bakaweb/Timetable/Public/Permanent/Class/<id>`) → Připojit. Žádné jméno ani heslo.
 Skupina se odhadne podle `rozvrh.json` (2.D = skupina 1) a jde změnit čipy v nastavení;
 hodiny celé třídy platí vždy, střídající se dílny (D1–D3) se berou samy.
 
-Při každé synchronizaci (otevření aplikace, Obnovit, na Androidu každé 4 h) se stáhnou tři stránky:
+Při každé synchronizaci (otevření aplikace, Obnovit, každých 30 min v otevřené aplikaci, na Androidu každou hodinu na pozadí) se stáhnou tři stránky:
 stálý rozvrh, tento a příští týden. Pak:
 
 - **stálý rozvrh** z Bakalářů nahradí hodiny z `rozvrh.json` (učitelé a předměty nového ročníku
@@ -62,10 +64,25 @@ stálý rozvrh, tento a příští týden. Pak:
   („Volno – Ředitelské volno“, „Bez výuky – exkurze“). Když změna zmizí, záznam jde do koše,
 - **praxe** je jedna hodina bez ohledu na dílnu (D1–D3); odpadá, jen když nemá praxi žádná dílna.
 
+- **úkoly a testy z rozvrhu** se zapíšou na svou hodinu se štítkem **Úkol** / **Test** a přijde upozornění.
+  Berou se ze seznamu úkolů u hodiny, z poznámky a z tématu – z poznámky a tématu jen to, co výslovně
+  mluví o úkolu nebo písemce („DÚ: …“, „písemka z …“; „oprava písemky“ ne). U praxe se poznámky neberou.
+  Proti dvojímu zápisu si aplikace do databáze přidá textovou vlastnost **Bakaláři ID**; záznam smazaný
+  v Notionu se znovu nezapíše. Vypnout jde v nastavení.
+
+> **Omezení:** úkoly zadané v Bakalářích přes „Domácí úkoly“ škola veřejně neukazuje – ve veřejném
+> rozvrhu byl jejich seznam 22. 12. 2026 prázdný u všech 21 tříd. Bez přihlášení se k nim aplikace nedostane;
+> kdyby je škola začala zveřejňovat, načtou se samy.
+
 **Rozvrh v Notion Calendari** (Google kalendář „Škola“) upravuje zvlášť Google Apps Script
 [`apps_script/bakalari_kalendar`](apps_script/bakalari_kalendar/README.md): zrušená hodina zmizí
 a na jejím místě je červené „TVZ – odpadá“ (jen když místo ní nic není), přesunutá se přesune,
 suplování / změna učebny / hodina navíc / exkurze se do kalendáře propíšou – všechny změny červeně. Běží v Google účtu každých 30 minut, nezávisle na aplikaci.
+
+**Upozornění na změnu rozvrhu:** po každé synchronizaci se tento a příští týden porovná s tím, co už víš.
+Odpadlá hodina, suplování, volno nebo jiný začátek či konec dne se ohlásí jednou („Zítra: začínáš až v 8:50
+místo v 8:00“); když změna zmizí, přijde oprava. Mezi 22. a 6. hodinou chodí potichu. Na pozadí se
+kontroluje jen na Androidu (zhruba jednou za hodinu, systém to může zdržet), na Windows při spuštěné aplikaci.
 
 **Další ročník:** třída se pamatuje názvem a školním rokem zadání. Od 1. září se ročník posune
 sám (2.D → 3.D → 4.D) a ID třídy se v Bakalářích dohledá podle názvu. Dokud nová třída v Bakalářích
@@ -77,10 +94,28 @@ Pojistky: přesouvá se jen předmět, jehož zkratku se podařilo spárovat, je
 ze stálého rozvrhu, nic v minulosti ani za hranicí stažených dvou týdnů. Týden bez jediné hodiny
 se ignoruje. Zpětně (když hodina zase je) se nic nepřesouvá. Úpravy Notionu jdou vypnout přepínačem.
 
+## Aktualizace z GitHubu
+
+Aplikace se nejvýš jednou za 12 hodin podívá na poslední vydání. Novou verzi stáhne, ověří velikost
+a SHA-256 podle GitHubu a nainstaluje:
+
+- **Android** – stahuje na Wi-Fi. První aktualizaci je potřeba potvrdit (a povolit aplikaci instalování),
+  další na Androidu 12+ proběhnou samy, když aplikaci odložíš.
+- **Windows** – nainstaluje se při příštím spuštění, nebo hned tlačítkem. Když se výměna souborů nepovede,
+  vrátí se původní.
+
+Vypnout jde v Nastavení → Aplikace. Aby to fungovalo, musí platit dvě věci:
+
+1. **Aplikace vidí vydání.** U soukromého repozitáře vlož v Nastavení → Aplikace → GitHub token
+   fine-grained token jen pro tento repozitář s právem *Contents: Read-only*. U veřejného není potřeba.
+2. **APK má stálý podpis** (viz níže). Verze do 1.1.3 ho nemají, takže přechod na první podepsanou
+   verzi znamená starou aplikaci jednou odinstalovat a zadat Notion token znovu.
+
 ## Bezpečnost – tokeny a klíče
 
 - **Notion token se nikdy neukládá do kódu ani do gitu.** Zadává se jen v aplikaci a ukládá do
   `flutter_secure_storage` (Android Keystore / Windows DPAPI).
+- **GitHub token** (jen u soukromého repozitáře) je ve stejném úložišti a posílá se jen na `api.github.com`.
 - **Bakaláři bez přihlášení** – čte se jen veřejný rozvrh, aplikace nezná žádné heslo ani token školy.
   Jen HTTPS (`http://` se přepíše, jméno/heslo/parametry v odkazu se zahodí), přesměrování se
   nenásleduje, odpověď je omezená na 4 MB.
@@ -112,23 +147,18 @@ flutter build windows --release
 
 ### Podepsaný release (GitHub Releases)
 
-Lokálně: vytvoř klíč a soubor `android/key.properties` (je v `.gitignore`):
+Jednou spusť skript. Vytvoří podpisový klíč a `android/key.properties` (oba jsou v `.gitignore`)
+a přes přihlášené `gh` je nahraje do GitHub Secrets:
 
 ```powershell
-keytool -genkey -v -keystore android/app/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+powershell -ExecutionPolicy Bypass -File tool/podpisovy_klic.ps1
 ```
 
-```
-storeFile=upload-keystore.jks
-storePassword=...
-keyAlias=upload
-keyPassword=...
-```
+Oba soubory si zazálohuj – bez nich už telefon novou verzi přes starou nenainstaluje.
 
-Na GitHubu: workflow `.github/workflows/release.yml` po pushnutí tagu `v*` spustí testy, sestaví APK
-i Windows ZIP a nahraje je do Releases. Do **Settings → Secrets and variables → Actions** přidej
-`ANDROID_KEYSTORE_BASE64` (base64 souboru `.jks`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`. Bez nich se APK podepíše debug klíčem.
+Vydání: zvyš `version` v `pubspec.yaml` (i číslo za `+`) a `appVersion` v `lib/app/update_check.dart` a pushni tag se stejnou
+verzí (`v1.2.0`). Workflow `.github/workflows/release.yml` zkontroluje shodu tagu, spustí testy, sestaví APK
+i Windows ZIP a nahraje je do Releases. Bez podpisového klíče se vydání zastaví.
 
 ## Struktura
 
@@ -137,9 +167,12 @@ assets/rozvrh.json      rozvrh, učitelé, prázdniny (upravitelné v nastavení
 assets/predmety.json    předměty, aliasy, témata (upravitelné v nastavení)
 lib/core/               resolver, rozvrh, slovník, parsery, náhled (čistý Dart, testováno)
 lib/llm/                prompt, GBNF gramatika, FFI na llama.cpp, stahování modelu
+lib/app/                nastavení, stav, aktualizace z GitHubu
+lib/bakalari/           veřejný rozvrh, změny a úkoly → Notion
 lib/notion/             Notion REST klient, offline fronta
 lib/notifications/      upozornění, synchronizace (WorkManager)
 lib/ui/                 obrazovky
+tool/                   skript na podpisový klíč
 native/                 C++ vrstva nad llama.cpp (Android NDK + Windows)
 test/                   unit testy
 ```

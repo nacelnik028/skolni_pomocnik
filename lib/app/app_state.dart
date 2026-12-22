@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../bakalari/schedule_sync.dart' as connect;
 import '../core/actual_timetable.dart';
+import '../core/day_view.dart';
 import '../core/draft.dart';
 import '../core/prague_time.dart';
 import '../core/schedule.dart';
@@ -16,6 +17,8 @@ import '../notifications/sync_service.dart';
 import 'data_loader.dart';
 import 'parse_service.dart';
 import 'settings.dart';
+import 'update_check.dart';
+import 'updater.dart';
 
 class AppState extends ChangeNotifier {
   final AppSettings settings;
@@ -39,6 +42,11 @@ class AppState extends ChangeNotifier {
   int queued = 0;
   DateTime? lastSync;
 
+  late final updater = Updater(settings);
+
+  /// Rozepsaný text nebo neuložené návrhy – aplikace se teď nesmí sama restartovat.
+  bool hasUnsavedInput = false;
+
   AppState(this.settings);
 
   static Future<AppState> create() async {
@@ -50,7 +58,9 @@ class AppState extends ChangeNotifier {
   Future<void> _init() async {
     defaultScheduleJson = await rootBundle.loadString('assets/rozvrh.json');
     defaultSubjectsJson = await rootBundle.loadString('assets/predmety.json');
+    settings.applyDefaultClass();
     _loadData();
+    upcoming = cachedUpcoming(settings, now());
     parser = ParseService(dict, schedule);
     hasToken = await settings.readToken() != null;
     queued = await OfflineQueue().length;
@@ -70,6 +80,35 @@ class AppState extends ChangeNotifier {
   void _reloadActual() {
     _loadData(); // stálý rozvrh z Bakalářů se mohl změnit
     parser.update(dict, schedule);
+  }
+
+  DayView dayView(DateTime day) => buildDayView(
+        day: day,
+        schedule: schedule,
+        actual: actual,
+        items: upcoming,
+        subjectPages: settings.subjectPages,
+      );
+
+  /// Novější verze na GitHubu (null = nic nového).
+  AppRelease? get update => availableUpdate(settings);
+
+  Future<void> checkUpdate({bool force = false}) async {
+    await updateStep(settings, force: force);
+    notifyListeners();
+    await updater.prepare();
+  }
+
+  bool get busy => loadingUpcoming || syncingBakalari;
+
+  /// Obnoví všechno, co jde (bez Notion tokenu aspoň rozvrh).
+  Future<void> refreshAll() async {
+    unawaited(checkUpdate());
+    if (hasToken) {
+      await refreshUpcoming();
+    } else {
+      await syncBakalariNow();
+    }
   }
 
   bool get hasBakalari => settings.bakalariUrl != null;
@@ -144,6 +183,7 @@ class AppState extends ChangeNotifier {
 
   /// Po startu: model do paměti, předměty z Notionu, synchronizace.
   Future<void> startBackgroundWork() async {
+    unawaited(checkUpdate());
     if (settings.useModel) {
       unawaited(parser.warmUp(settings.modelId).catchError((_) {}));
     } else {

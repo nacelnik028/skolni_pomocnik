@@ -6,13 +6,29 @@ import '../core/prague_time.dart';
 import '../notion/notion_client.dart';
 import 'theme.dart';
 
-class UpcomingPage extends StatelessWidget {
+enum _Filter { all, tests, tasks }
+
+class UpcomingPage extends StatefulWidget {
   final AppState app;
   const UpcomingPage({super.key, required this.app});
+  @override
+  State<UpcomingPage> createState() => _UpcomingPageState();
+}
+
+class _UpcomingPageState extends State<UpcomingPage> {
+  _Filter _filter = _Filter.all;
+
+  AppState get app => widget.app;
+
+  static bool _matches(NotionItem i, _Filter f) => switch (f) {
+        _Filter.all => true,
+        _Filter.tests => i.tags.contains('Test'),
+        _Filter.tasks => i.tags.contains('Úkol') || i.tags.contains('Projekt'),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final items = app.upcoming;
+    final items = app.upcoming.where((i) => _matches(i, _filter)).toList();
     final today = dateOnly(app.now());
 
     // Seskupení podle dne; položky bez data na konec.
@@ -24,21 +40,8 @@ class UpcomingPage extends StatelessWidget {
       ..sort((a, b) => a == null ? 1 : b == null ? -1 : a.compareTo(b));
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Nadcházející'),
-        actions: [
-          IconButton(
-            tooltip: 'Obnovit',
-            onPressed: app.loadingUpcoming ? null : app.refreshUpcoming,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 4),
-        ],
-        bottom: app.loadingUpcoming
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
-            : null,
-      ),
+      appBar: PageBar('Testy a úkoly',
+          busy: app.loadingUpcoming, onRefresh: app.refreshUpcoming),
       body: RefreshIndicator(
         onRefresh: app.refreshUpcoming,
         child: ListView(
@@ -67,22 +70,50 @@ class UpcomingPage extends StatelessWidget {
                         title: app.upcomingError!,
                       ),
                     ),
+                  if (app.upcoming.isNotEmpty)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final (f, label) in const [
+                          (_Filter.all, 'Vše'),
+                          (_Filter.tests, 'Testy'),
+                          (_Filter.tasks, 'Úkoly'),
+                        ])
+                          ChoiceChip(
+                            label: Text(
+                                '$label ${app.upcoming.where((i) => _matches(i, f)).length}'),
+                            selected: _filter == f,
+                            onSelected: (_) => setState(() => _filter = f),
+                          ),
+                      ],
+                    ),
                   if (app.hasToken && items.isEmpty && !app.loadingUpcoming)
                     const _Empty(),
-                  for (final k in keys) ...[
-                    SectionLabel(_dayLabel(k, today)),
-                    Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
+                  const SizedBox(height: 8),
+                  for (final k in keys)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (var i = 0; i < groups[k]!.length; i++) ...[
-                            if (i > 0) const Divider(indent: 60),
-                            _ItemTile(app: app, item: groups[k]![i]),
-                          ],
+                          _DateBlock(date: k, today: today),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Card(
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  for (var i = 0; i < groups[k]!.length; i++) ...[
+                                    if (i > 0) const Divider(indent: 56),
+                                    _ItemTile(app: app, item: groups[k]![i]),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -91,19 +122,69 @@ class UpcomingPage extends StatelessWidget {
       ),
     );
   }
+}
 
-  static String _dayLabel(DateTime? d, DateTime today) {
-    if (d == null) return 'Bez data';
+/// Datum vlevo od položek; dnešek a zítřek jsou zvýrazněné.
+class _DateBlock extends StatelessWidget {
+  final DateTime? date;
+  final DateTime today;
+  const _DateBlock({required this.date, required this.today});
+
+  static const _dny = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final p = context.plan;
+    final d = date;
+    final width = MediaQuery.textScalerOf(context).scale(62);
+    if (d == null) {
+      return SizedBox(
+        width: width,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Text('Bez data', textAlign: TextAlign.center, style: tt.labelLarge),
+        ),
+      );
+    }
     final diff = d.difference(today).inDays;
-    final date = formatDateCzLong(d);
-    return switch (diff) {
-      < 0 => 'Prošlé · $date',
-      0 => 'Dnes · $date',
-      1 => 'Zítra · $date',
-      2 => 'Pozítří · $date',
-      < 5 => 'Za $diff dny · $date',
-      _ => 'Za $diff dní · $date',
+    final near = diff == 0 || diff == 1;
+    final fg = near ? p.onSpark : cs.onSurface;
+    final relative = switch (diff) {
+      < 0 => 'prošlé',
+      0 => 'dnes',
+      1 => 'zítra',
+      < 5 => 'za $diff dny',
+      _ => 'za $diff dní',
     };
+    return Semantics(
+      label: '${formatDateCzLong(d)}, $relative',
+      excludeSemantics: true,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: near ? p.spark : cs.surfaceContainer,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(
+          children: [
+            Text(_dny[d.weekday - 1], style: tt.labelMedium?.copyWith(color: fg)),
+            Text('${d.day}. ${d.month}.',
+                maxLines: 1,
+                softWrap: false,
+                style: tt.titleMedium
+                    ?.copyWith(color: fg, fontWeight: FontWeight.w800, fontFeatures: tabular)),
+            Text(relative,
+                maxLines: 1,
+                softWrap: false,
+                style: tt.labelSmall?.copyWith(
+                    letterSpacing: 0, color: diff < 0 ? cs.error : fg)),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -144,12 +225,26 @@ class _ItemTile extends StatelessWidget {
   const _ItemTile({required this.app, required this.item});
 
   Future<void> _toggle(BuildContext context, bool v) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await app.setDone(item, v);
+      if (!v) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(
+        content: Text('Hotovo: ${item.title}'),
+        action: SnackBarAction(
+          label: 'Vrátit',
+          onPressed: () async {
+            try {
+              await app.setDone(item, false);
+            } catch (e) {
+              messenger.showSnackBar(SnackBar(content: Text('Nepodařilo se: $e')));
+            }
+          },
+        ),
+      ));
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Nepodařilo se: $e')));
-      }
+      messenger.showSnackBar(SnackBar(content: Text('Nepodařilo se: $e')));
     }
   }
 
@@ -172,7 +267,7 @@ class _ItemTile extends StatelessWidget {
           ? null
           : () => launchUrl(Uri.parse(item.url), mode: LaunchMode.externalApplication),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 8, 8, 8),
+        padding: const EdgeInsets.fromLTRB(6, 12, 14, 12),
         child: Row(
           children: [
             Tooltip(
@@ -181,7 +276,7 @@ class _ItemTile extends StatelessWidget {
                 value: item.done,
                 activeColor: color,
                 side: BorderSide(color: color, width: 2),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                shape: const CircleBorder(),
                 onChanged: (v) => _toggle(context, v ?? false),
               ),
             ),
@@ -203,14 +298,19 @@ class _ItemTile extends StatelessWidget {
                     children: [
                       for (final t in item.tags)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                           decoration: BoxDecoration(
                             color: p.forTags([t]).withOpacity(0.14),
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(t,
                               style: tt.labelSmall?.copyWith(
                                   color: p.forTags([t]), fontWeight: FontWeight.w800)),
+                        ),
+                      if (item.bakalariId != null)
+                        Tooltip(
+                          message: 'Z rozvrhu v Bakalářích',
+                          child: Icon(Icons.school_outlined, size: 16, color: cs.onSurfaceVariant),
                         ),
                       if (time != null)
                         Text(time,

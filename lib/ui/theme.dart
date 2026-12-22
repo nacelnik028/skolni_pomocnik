@@ -51,7 +51,7 @@ class PlanColors extends ThemeExtension<PlanColors> {
     odevzdat: Color(0xFFFFC23D),
     projekt: Color(0xFF45D29E),
     jine: Color(0xFFA0A8B8),
-    composer: Color(0xFF24366D),
+    composer: Color(0xFF1E2E60),
     onComposer: Color(0xFFFFFFFF),
     spark: Color(0xFFFFC23D),
     onSpark: Color(0xFF16254A),
@@ -77,7 +77,7 @@ class PlanColors extends ThemeExtension<PlanColors> {
 
   /// Čitelná barva textu na plné barvě typu.
   Color onType(Color c) =>
-      c.computeLuminance() > 0.45 ? const Color(0xFF16254A) : Colors.white;
+      c.computeLuminance() > 0.22 ? const Color(0xFF101B38) : Colors.white;
 
   @override
   PlanColors copyWith() => this;
@@ -104,6 +104,35 @@ extension PlanTheme on BuildContext {
   PlanColors get plan => Theme.of(this).extension<PlanColors>() ?? PlanColors.light;
 }
 
+const _subjectColors = {
+  'VWA': Color(0xFFC2410C),
+  'HW': Color(0xFF52637A),
+  'KYB': Color(0xFF0F766E),
+  'CJL': Color(0xFFB91C4B),
+  'ANJ': Color(0xFF1D4ED8),
+  'OSY': Color(0xFF6D28D9),
+  'ELE': Color(0xFFB45309),
+  'NEJ': Color(0xFF7C5E10),
+  'MAT': Color(0xFF1E7FCB),
+  'PSI': Color(0xFF0E7490),
+  'PRG': Color(0xFF15803D),
+  'OBN': Color(0xFF9D174D),
+  'PGR': Color(0xFFA21CAF),
+  'EKO': Color(0xFF4D7C0F),
+  'PRA': Color(0xFF6B4F3A),
+  'CIT': Color(0xFF4338CA),
+  'ZDB': Color(0xFF0369A1),
+  'TVZ': Color(0xFFD9480F),
+};
+
+/// Stálá barva předmětu. [onDark] = světlejší odstín na tmavé pozadí.
+Color subjectColor(String code, {required bool onDark}) {
+  final c = _subjectColors[code] ?? const Color(0xFF687083);
+  if (!onDark) return c;
+  final h = HSLColor.fromColor(c);
+  return h.withLightness(0.72).withSaturation((h.saturation * 0.95).clamp(0, 1)).toColor();
+}
+
 /// Číslice stejné šířky – časy pod sebou lícují.
 const tabular = [FontFeature.tabularFigures()];
 
@@ -114,12 +143,12 @@ class AppTheme {
     final cs = ColorScheme.fromSeed(seedColor: _navy).copyWith(
       primary: const Color(0xFF1F3470),
       onPrimary: Colors.white,
-      surface: const Color(0xFFF3F4F8),
+      surface: const Color(0xFFEEF1F8),
       surfaceContainerLowest: Colors.white,
-      surfaceContainerLow: const Color(0xFFFAFAFD),
-      surfaceContainer: const Color(0xFFEDEFF5),
-      surfaceContainerHigh: const Color(0xFFE6E9F1),
-      outlineVariant: const Color(0xFFDDE1EB),
+      surfaceContainerLow: const Color(0xFFF7F9FD),
+      surfaceContainer: const Color(0xFFE7EBF5),
+      surfaceContainerHigh: const Color(0xFFDFE4F1),
+      outlineVariant: const Color(0xFFD9DFEC),
     );
     return _build(cs, PlanColors.light);
   }
@@ -127,7 +156,9 @@ class AppTheme {
   static ThemeData dark() {
     final cs = ColorScheme.fromSeed(seedColor: _navy, brightness: Brightness.dark)
         .copyWith(
-      surface: const Color(0xFF0E1322),
+      primary: const Color(0xFFAFC2FF),
+      onPrimary: const Color(0xFF101B38),
+      surface: const Color(0xFF0B101E),
       surfaceContainerLowest: const Color(0xFF161D31),
       surfaceContainerLow: const Color(0xFF141A2C),
       surfaceContainer: const Color(0xFF1B2339),
@@ -162,11 +193,9 @@ class AppTheme {
         centerTitle: false,
         toolbarHeight: 72,
         titleSpacing: 20,
-        titleTextStyle: TextStyle(
-          fontSize: 26,
-          height: 1.2,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.4,
+        titleTextStyle: text.headlineMedium?.copyWith(
+          fontSize: 30,
+          letterSpacing: -0.8,
           color: cs.onSurface,
         ),
         systemOverlayStyle: overlayFor(cs.brightness),
@@ -177,8 +206,8 @@ class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(24),
+          side: dark ? BorderSide(color: cs.outlineVariant) : BorderSide.none,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -222,19 +251,35 @@ class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: const StadiumBorder(),
         side: BorderSide(color: cs.outlineVariant),
         backgroundColor: cs.surfaceContainerLowest,
-        labelStyle: text.labelLarge?.copyWith(color: cs.onSurface),
+        selectedColor: plan.spark,
+        checkmarkColor: plan.onSpark,
+        labelStyle: text.labelLarge?.copyWith(
+          color: WidgetStateColor.resolveWith(
+              (s) => s.contains(WidgetState.selected) ? plan.onSpark : cs.onSurface),
+        ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: cs.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: dark ? cs.primaryContainer : const Color(0xFFDCE3F8),
-        height: 72,
+        indicatorColor: plan.spark,
+        iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
+            color: s.contains(WidgetState.selected) ? plan.onSpark : cs.onSurfaceVariant)),
+        height: 74,
         labelTextStyle: WidgetStateProperty.resolveWith((s) => text.labelMedium?.copyWith(
               fontWeight: s.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
             )),
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: cs.surfaceContainerLowest,
+        indicatorColor: plan.spark,
+        selectedIconTheme: IconThemeData(color: plan.onSpark),
+        unselectedIconTheme: IconThemeData(color: cs.onSurfaceVariant),
+        selectedLabelTextStyle:
+            text.labelMedium?.copyWith(fontWeight: FontWeight.w800, color: cs.onSurface),
+        unselectedLabelTextStyle: text.labelMedium?.copyWith(color: cs.onSurfaceVariant),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
@@ -272,6 +317,41 @@ class ContentWidth extends StatelessWidget {
   Widget build(BuildContext context) => Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(constraints: BoxConstraints(maxWidth: max), child: child),
+      );
+}
+
+/// Záhlaví obrazovky zarovnané s obsahem i v širokém okně.
+class PageBar extends StatelessWidget implements PreferredSizeWidget {
+  final String title;
+  final bool busy;
+  final VoidCallback? onRefresh;
+  final bool showRefresh;
+  const PageBar(this.title,
+      {super.key, this.busy = false, this.onRefresh, this.showRefresh = true});
+
+  @override
+  Size get preferredSize => const Size.fromHeight(76);
+
+  @override
+  Widget build(BuildContext context) => AppBar(
+        titleSpacing: 16,
+        title: ContentWidth(
+          child: Row(
+            children: [
+              const SizedBox(width: 4),
+              Expanded(child: Text(title)),
+              if (showRefresh)
+                IconButton(
+                  tooltip: 'Obnovit',
+                  onPressed: busy ? null : onRefresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+            ],
+          ),
+        ),
+        bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(4),
+            child: busy ? const LinearProgressIndicator() : const SizedBox(height: 4)),
       );
 }
 
@@ -329,6 +409,53 @@ class NoticeBar extends StatelessWidget {
   }
 }
 
+/// Ikona řádku v Nastavení na barevném podkladu.
+class TileIcon extends StatelessWidget {
+  final IconData icon;
+  final Color? color;
+  const TileIcon(this.icon, {super.key, this.color});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final c = color ?? cs.primary;
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: c.withOpacity(cs.brightness == Brightness.dark ? 0.18 : 0.10),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Icon(icon, size: 21, color: c),
+    );
+  }
+}
+
+/// Štítek předmětu v jeho barvě.
+class SubjectBadge extends StatelessWidget {
+  final String code;
+  final String label;
+  final bool faded;
+  const SubjectBadge({super.key, required this.code, required this.label, this.faded = false});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final c = subjectColor(code, onDark: cs.brightness == Brightness.dark);
+    return Container(
+      constraints: const BoxConstraints(minWidth: 46),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: faded ? cs.surfaceContainerHigh : c,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(label,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: faded ? cs.onSurfaceVariant : context.plan.onType(c))),
+    );
+  }
+}
+
 /// Malý nadpis sekce.
 class SectionLabel extends StatelessWidget {
   final String text;
@@ -339,9 +466,9 @@ class SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: padding,
         child: Text(text,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  letterSpacing: 0.2,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
                 )),
       );
 }

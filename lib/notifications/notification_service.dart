@@ -59,7 +59,12 @@ class NotificationService {
   /// Zruší všechna naplánovaná upozornění a naplánuje [reminders].
   Future<void> reschedule(List<Reminder> reminders) async {
     await init();
-    await _plugin.cancelAll();
+    if (Platform.isAndroid) {
+      // Jen naplánovaná – zobrazená (změna rozvrhu, nový úkol) nechat být.
+      await _plugin.cancelAllPendingNotifications();
+    } else {
+      await _plugin.cancelAll();
+    }
     var exact = true;
     if (Platform.isAndroid) {
       exact = await _plugin
@@ -84,6 +89,34 @@ class NotificationService {
       } catch (e) {
         debugPrint('Upozornění se nepodařilo naplánovat: $e');
       }
+    }
+  }
+
+  /// Okamžité upozornění (změna rozvrhu, nový úkol, nová verze). Mezi 22. a 6.
+  /// hodinou přijde potichu. Chyba nesmí shodit synchronizaci.
+  Future<void> showNow(String title, String body) async {
+    final hour = nowPragueWall().hour;
+    final quiet = hour >= 22 || hour < 6;
+    try {
+      await init();
+      await _plugin.show(
+        stableId('ihned#$title#$body'),
+        title,
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            quiet ? 'novinky_tiche' : 'novinky',
+            quiet ? 'Novinky v noci (potichu)' : 'Změny rozvrhu a nové úkoly',
+            channelDescription: 'Změny rozvrhu, úkoly z rozvrhu a nová verze aplikace',
+            importance: quiet ? Importance.low : Importance.high,
+            priority: quiet ? Priority.low : Priority.high,
+            styleInformation: BigTextStyleInformation(body),
+          ),
+          windows: const WindowsNotificationDetails(),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Upozornění se nepodařilo zobrazit: $e');
     }
   }
 

@@ -106,7 +106,7 @@ class ModelStatusTile extends StatelessWidget {
       builder: (context, s, _) {
         final d = _describe(context, s);
         return ListTile(
-          leading: Icon(d.icon, color: d.color),
+          leading: TileIcon(d.icon, color: d.color),
           title: Text(d.text),
           subtitle: const Text('Stav teď, na tomhle zařízení'),
         );

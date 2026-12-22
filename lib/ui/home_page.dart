@@ -12,13 +12,16 @@ import '../core/draft.dart';
 import '../core/llm_output.dart';
 import '../notion/notion_client.dart';
 import '../notion/offline_queue.dart';
+import 'day_hero.dart';
 import 'draft_card.dart';
 import 'model_status.dart';
 import 'theme.dart';
+import 'update_card.dart';
 
 class HomePage extends StatefulWidget {
   final AppState app;
-  const HomePage({super.key, required this.app});
+  final VoidCallback onOpenTimetable;
+  const HomePage({super.key, required this.app, required this.onOpenTimetable});
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -35,6 +38,21 @@ class _HomePageState extends State<HomePage> {
   final _saving = <int>{};
 
   AppState get app => widget.app;
+
+  @override
+  void initState() {
+    super.initState();
+    _text.addListener(_markUnsaved);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _markUnsaved() =>
+      app.hasUnsavedInput = _busy || _drafts.isNotEmpty || _text.text.trim().isNotEmpty;
 
   /// Diktování se inicializuje až po klepnutí na mikrofon, aby aplikace
   /// nežádala o oprávnění hned při startu.
@@ -191,116 +209,150 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    _markUnsaved();
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final now = app.now();
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.overlayFor(cs.brightness),
       child: Scaffold(
         body: SafeArea(
           bottom: false,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-            children: [
-              ContentWidth(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 18),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Školní plánovač',
-                                    style: tt.labelLarge?.copyWith(color: cs.primary)),
-                                const SizedBox(height: 2),
-                                Text('${_dny[now.weekday - 1]} ${now.day}. ${_mesice[now.month - 1]}',
-                                    style: tt.headlineMedium),
-                                const SizedBox(height: 10),
-                                ModelStatusChip(parser: app.parser),
-                              ],
-                            ),
+          child: LayoutBuilder(builder: (context, c) {
+            final wide = c.maxWidth >= 900;
+            final hero = DayHero(app: app, onOpen: widget.onOpenTimetable);
+            final entry = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [_composer(context), ..._results(context)],
+            );
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [
+                ContentWidth(
+                  max: wide ? 1080 : 640,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _header(context),
+                      UpdateCard(app: app, padding: const EdgeInsets.only(bottom: 14)),
+                      if (!app.hasToken)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: NoticeBar(
+                            icon: Icons.key_rounded,
+                            color: context.plan.odevzdat,
+                            title: 'Chybí Notion token',
+                            body: 'Zadej ho v Nastavení, jinak nejde ukládat.',
                           ),
-                          if (app.queued > 0)
-                            Tooltip(
-                              message: 'Čeká na odeslání do Notionu',
-                              child: Chip(
-                                avatar: Icon(Icons.cloud_upload_outlined,
-                                    size: 18, color: context.plan.odevzdat),
-                                label: Text('${app.queued} ve frontě'),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (!app.hasToken) ...[
-                      NoticeBar(
-                        icon: Icons.key_rounded,
-                        color: context.plan.odevzdat,
-                        title: 'Chybí Notion token',
-                        body: 'Zadej ho v Nastavení, jinak nejde ukládat.',
-                      ),
-                      const SizedBox(height: 14),
-                    ],
-                    _composer(context),
-                    const SizedBox(height: 8),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      child: _busy
-                          ? _ParsingCard(key: const ValueKey('busy'), parser: app.parser)
-                          : _drafts.isEmpty
-                              ? _emptyHint(context)
-                              : const SizedBox.shrink(key: ValueKey('none')),
-                    ),
-                    if (!_busy && _result != null && _drafts.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: ParseSourceBanner(result: _result!),
-                      ),
-                    for (var i = 0; i < _drafts.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: DraftCard(
-                          key: ObjectKey(_drafts[i]),
-                          app: app,
-                          draft: _drafts[i],
-                          saving: _saving.contains(i),
-                          onChanged: (d) => setState(() => _drafts[i] = d),
-                          onSave: () => _save(i),
-                          onCancel: () => _remove(_drafts[i]),
                         ),
-                      ),
-                  ],
+                      if (wide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: entry),
+                            const SizedBox(width: 20),
+                            Expanded(child: hero),
+                          ],
+                        )
+                      else ...[
+                        // Při rozebírání věty uvolní místo návrhům.
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: _busy || _drafts.isNotEmpty
+                              ? const SizedBox(width: double.infinity)
+                              : Padding(
+                                  padding: const EdgeInsets.only(bottom: 14), child: hero),
+                        ),
+                        entry,
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            );
+          }),
         ),
       ),
     );
   }
 
+  Widget _header(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final now = app.now();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_dny[now.weekday - 1],
+              style: tt.displaySmall?.copyWith(
+                  fontWeight: FontWeight.w800, letterSpacing: -1.2, height: 1.05)),
+          Text('${now.day}. ${_mesice[now.month - 1]}',
+              style: tt.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ModelStatusChip(parser: app.parser),
+              if (app.queued > 0)
+                Tooltip(
+                  message: 'Čeká na odeslání do Notionu',
+                  child: Chip(
+                    avatar: Icon(Icons.cloud_upload_outlined,
+                        size: 18, color: context.plan.odevzdat),
+                    label: Text('${app.queued} ve frontě'),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _results(BuildContext context) => [
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.topLeft, children: [...previous, if (current != null) current]),
+          child: _busy
+              ? _ParsingCard(key: const ValueKey('busy'), parser: app.parser)
+              : _drafts.isEmpty
+                  ? _exampleChips(context)
+                  : const SizedBox.shrink(key: ValueKey('none')),
+        ),
+        if (!_busy && _result != null && _drafts.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: ParseSourceBanner(result: _result!),
+          ),
+        for (var i = 0; i < _drafts.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: DraftCard(
+              key: ObjectKey(_drafts[i]),
+              app: app,
+              draft: _drafts[i],
+              saving: _saving.contains(i),
+              onChanged: (d) => setState(() => _drafts[i] = d),
+              onSave: () => _save(i),
+              onCancel: () => _remove(_drafts[i]),
+            ),
+          ),
+      ];
+
   Widget _composer(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final p = context.plan;
-    final fieldBg = cs.brightness == Brightness.dark ? cs.surface : Colors.white;
     return Container(
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: p.composer,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: p.composer.withOpacity(0.25),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(30),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -316,7 +368,7 @@ class _HomePageState extends State<HomePage> {
               hintText: 'např. „další hodinu PSI píšu test z DHCP“',
               hintStyle: tt.titleMedium?.copyWith(
                   fontWeight: FontWeight.w400, color: cs.onSurfaceVariant.withOpacity(0.8)),
-              fillColor: fieldBg,
+              fillColor: cs.surface,
               contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(21),
@@ -343,7 +395,7 @@ class _HomePageState extends State<HomePage> {
                         : (_info ?? 'Napiš nebo nadiktuj, co se chystá.'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: tt.bodySmall?.copyWith(color: p.onComposer.withOpacity(0.72)),
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ),
                 if (Platform.isAndroid) ...[
@@ -352,8 +404,8 @@ class _HomePageState extends State<HomePage> {
                     onPressed: _toggleListen,
                     style: IconButton.styleFrom(
                       backgroundColor:
-                          _listening ? p.test : p.onComposer.withOpacity(0.12),
-                      foregroundColor: p.onComposer,
+                          _listening ? p.test : cs.surfaceContainer,
+                      foregroundColor: _listening ? p.onType(p.test) : cs.onSurface,
                       minimumSize: const Size(48, 48),
                     ),
                     icon: Icon(_listening ? Icons.stop_rounded : Icons.mic_none_rounded),
@@ -384,35 +436,24 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _emptyHint(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return Padding(
-      key: const ValueKey('hint'),
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Zkus třeba', style: tt.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final e in _examples)
-                ActionChip(
-                  label: Text(e),
-                  onPressed: () => setState(() {
-                    _text.text = e;
-                    _text.selection = TextSelection.collapsed(offset: e.length);
-                  }),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _exampleChips(BuildContext context) => Padding(
+        key: const ValueKey('hint'),
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final e in _examples)
+              ActionChip(
+                label: Text(e),
+                onPressed: () => setState(() {
+                  _text.text = e;
+                  _text.selection = TextSelection.collapsed(offset: e.length);
+                }),
+              ),
+          ],
+        ),
+      );
 }
 
 /// Karta, která drží místo, než parser vrátí výsledek.

@@ -39,6 +39,9 @@ class NotionProps {
   static const tags = 'Tags';
   static const subject = 'Předmět';
   static const done = 'Hotovo';
+
+  /// Textová vlastnost, kterou si aplikace přidá sama (ID úkolu z Bakalářů).
+  static const bakalariId = 'Bakaláři ID';
 }
 
 /// Porovnání verzí ve tvaru YYYY-MM-DD.
