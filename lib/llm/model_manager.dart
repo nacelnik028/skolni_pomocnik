@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -76,18 +77,27 @@ class DownloadProgress {
 
 class ModelManager {
   final http.Client _http;
-  ModelManager({http.Client? httpClient}) : _http = httpClient ?? http.Client();
 
-  Directory? _cached;
+  /// Složka programu (v testech se nahrazuje).
+  final Directory? _programDir;
+  ModelManager({http.Client? httpClient, @visibleForTesting Directory? programDir})
+      : _http = httpClient ?? http.Client(),
+        _programDir = programDir;
 
-  Future<Directory> _dir() async {
-    final c = _cached;
-    if (c != null) return c;
+  Future<Directory>? _cached;
+
+  /// Hledá se jen jednou, i když se ptá víc míst naráz (start a Nastavení).
+  /// Dvě zkoušky zápisu zároveň by si mazaly soubor a jedna by spadla do AppData.
+  Future<Directory> _dir() => _cached ??= _findDir().catchError((Object e) {
+        _cached = null; // příště zkusit znovu
+        throw e;
+      });
+
+  Future<Directory> _findDir() async {
     final portable = await _portableDir();
-    final d = portable ?? await _supportDir();
-    if (portable != null) await _migrateFromSupport(portable);
-    _cached = d;
-    return d;
+    if (portable == null) return _supportDir();
+    await _migrateFromSupport(portable);
+    return portable;
   }
 
   /// Starší verze ukládaly modely do AppData – přesunout k EXE
@@ -130,7 +140,7 @@ class ModelManager {
   Future<Directory?> _portableDir() async {
     if (!Platform.isWindows) return null;
     try {
-      final exeDir = File(Platform.resolvedExecutable).parent;
+      final exeDir = _programDir ?? File(Platform.resolvedExecutable).parent;
       final d = Directory('${exeDir.path}${Platform.pathSeparator}models');
       if (!await d.exists()) await d.create(recursive: true);
       final probe = File('${d.path}${Platform.pathSeparator}.write_test');

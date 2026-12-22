@@ -158,7 +158,7 @@ powershell -ExecutionPolicy Bypass -File tool/podpisovy_klic.ps1
 Oba soubory si zazálohuj – bez nich už telefon novou verzi přes starou nenainstaluje.
 
 Vydání: zvyš `version` v `pubspec.yaml` (i číslo za `+`) a `appVersion` v `lib/app/update_check.dart` a pushni tag se stejnou
-verzí (`v1.3.0`). Workflow `.github/workflows/release.yml` zkontroluje shodu tagu, spustí testy, sestaví APK
+verzí (`v1.3.1`). Workflow `.github/workflows/release.yml` zkontroluje shodu tagu, spustí testy, sestaví APK
 i Windows ZIP a nahraje je do Releases. Bez podpisového klíče se vydání zastaví.
 
 ## Struktura
